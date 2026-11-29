@@ -78,4 +78,7 @@ Die wichtigsten Regeln daraus, die in diesem Repo gelten:
   (Tabelle „Mitgliedsarten konfigurieren“ und Liste in „Aufbau“) nachgetragen. Keine
   Code-Beispiele in die README kopieren.
 - **Nicht ins Repo**: `config.php`, `vendor/`, IDE-Ordner (siehe `.gitignore`).
-
+- **Version pflegen**: Bei jeder ausgelieferten Änderung `$plugin_version` in `version.php`
+  erhöhen (Semantic Versioning: Fehlerbehebung = Patch, neue Funktion = Minor, inkompatible
+  Änderung = Major) und `$plugin_stand` auf das aktuelle Datum setzen. Die Datei wird vom Plugin
+  „Update eigene GitHub-Plugins“ (adm-plugin-update) ausgewertet.
