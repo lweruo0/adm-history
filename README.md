@@ -18,7 +18,9 @@ werden, steht in `mitgliedsarten.php` und lässt sich dort ohne Programmierung �
 ## Installation
 
 1. Ordner nach `adm_plugins/adm-history` kopieren (der Ordnername ist frei wählbar).
-2. `mitgliedsarten.php` an die eigenen Rollen anpassen (siehe unten).
+2. `mitgliedsarten.php` nach `adm_my_files/adm-history/config.php` kopieren und dort an die eigenen
+   Rollen anpassen (siehe unten). Diese Datei bleibt bei Plugin-Updates erhalten; fehlt sie, liest das
+   Plugin die mitgelieferte `mitgliedsarten.php`.
 3. `adm_plugins/adm-history/index.php` als Administrator aufrufen oder wie unten beschrieben im
    Admidio-Menü verlinken.
 4. Optional die Kacheln mit den Mitgliederzahlen in die Übersichtsseite einbinden (siehe unten).
@@ -120,7 +122,8 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
   Schnellwechsel. Beitragsrollen mit Beitragszeitraum „einmalig“ (Einstellung der Rolle in Admidio)
   zählen nur im Jahr, in dem die Mitgliedschaft beginnt, auch wenn sie in Admidio offen weiterläuft.
 - **Zusatzbeitrag hinzufügen** (im Schnellwechsel): Möglich sind die noch fehlenden Zusatzbeiträge
-  der Mitgliedsart, die die Person am 31.12. des Jahres hat. Nach der Rückfrage beginnt die Beitragsrolle am 1. Januar des Jahres (eine am Vortag endende
+  der Mitgliedsart, die die Person am 31.12. des Jahres hat, im Eintrittsjahr (Mitgliedsart am
+  31.12., am 31.12. des Vorjahres kein Mitglied) zusätzlich die Eintrittsgebühren (`entryFeeRoles`). Nach der Rückfrage beginnt die Beitragsrolle am 1. Januar des Jahres (eine am Vortag endende
   Mitgliedschaft wird fortgesetzt); einmalige Beitragsrollen enden am 31. Dezember desselben
   Jahres, alle anderen laufen offen weiter. Ohne Mitgliedsart im Jahr ist kein Zusatzbeitrag
   möglich.
@@ -138,7 +141,8 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
   - die gemeinsamen Rollen (`commonRoles`, z. B. „Mitglied“) werden bei Bedarf begonnen oder
     verlängert; bei `–` (kein Mitglied) enden sie ebenfalls am Vortag,
   - die Pflicht-Beitragsrollen (`mandatoryFeeRoles`) der neuen Mitgliedsart werden begonnen,
-    optionale Beitragsrollen (`optionalFeeRoles`) der neuen Mitgliedsart bleiben unverändert, alle
+    optionale Beitragsrollen (`optionalFeeRoles`) der neuen Mitgliedsart und Eintrittsgebühren
+    (`entryFeeRoles`) bleiben unverändert, alle
     übrigen Beitragsrollen enden am Vortag; bei `–` enden alle Beitragsrollen,
   - einmalige Beitragsrollen werden nicht ins Wechseljahr übernommen: eine vor dem Stichtag
     begonnene endet am Vortag, eine ab dem Stichtag begonnene bleibt unverändert (der Beitrag gilt
@@ -157,11 +161,13 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
   im aktuellen Jahr oder im Folgejahr mindestens einen Tag Mitglied sind (Rolle einer Mitgliedsart
   oder gemeinsame Rolle), mit je einer Spalte für beide Jahre (Folgejahr links, aktuelles Jahr rechts, wie in der Mitglieder-Historie). Jede Spalte zeigt einen Button je
   Mitgliedsart und einen Button „Kündigung“ im Stil des Admidio-Themes; die Mitgliedsart am 31.12. ist
-  ausgewählt (dunkel hinterlegt, „Kündigung“, wenn die Person am 31.12. kein Mitglied ist). Nur die in
+  ausgewählt (dunkel hinterlegt, „Kündigung“, wenn die Person am 31.12. kein Mitglied ist). Liegt der
+  Eintritt noch in der Zukunft (im Jahr und am 31.12. des Vorjahres kein Mitglied), heißt der Button
+  „kein Mitglied“ und ist nicht rot hervorgehoben. Nur die in
   `transitions` erlaubten Ziele sind aktiv. Ein Klick wechselt nach der Rückfrage ab dem 1. Januar des Jahres, nach den
   Regeln unter „Wechsel“; vorhandene Zusatzbeiträge bleiben,
   soweit sie auch zur neuen Mitgliedsart gehören. Darunter stehen die optionalen Beitragsrollen der
-  Mitgliedsart am 31.12. als Umschalter (vorhandene dunkel hinterlegt); ein Klick fügt den Zusatzbeitrag ab
+  Mitgliedsart am 31.12., im Eintrittsjahr auch die Eintrittsgebühren, als Umschalter (vorhandene dunkel hinterlegt); ein Klick fügt den Zusatzbeitrag ab
   dem 1. Januar hinzu oder entfernt ihn. Ohne Mitgliedsart am 31.12. sind Zusatzbeiträge nur Anzeige.
   Gespeichert wird über `MembershipApi` mit Rechteprüfung und CSRF-Token;
   danach werden beide Jahresspalten der Zeile aktualisiert. Achtung:
@@ -218,7 +224,10 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
 
 ## Mitgliedsarten konfigurieren
 
-`mitgliedsarten.php` gibt ein Array zurück:
+Gelesen wird `adm_my_files/adm-history/config.php`, falls vorhanden, sonst die mitgelieferte
+`mitgliedsarten.php` im Plugin-Ordner (Auswahl in `MembershipTypeConfig::defaultFile()`). Die eigene
+Konfiguration gehört nach `adm_my_files`, weil der Plugin-Ordner bei einem Update ersetzt wird.
+Beide Dateien haben denselben Aufbau und geben ein Array zurück:
 
 | Schlüssel | Bedeutung |
 |---|---|
@@ -226,6 +235,7 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
 | `commonRoles` | Rollen, in denen jedes Mitglied unabhängig von der Mitgliedsart ist (übergeordnete Rolle, z. B. „Mitglied“). Sie erscheinen nicht als eigenes Kürzel in den Jahresspalten; ein Jahr, in dem jemand nur in einer dieser Rollen war, zeigt `?`. Beim Wechsel werden sie mitgeführt. Leer, wenn es keine solche Rolle gibt. |
 | `mandatoryFeeRoles` | Pflicht-Beitragsrollen je Kürzel (Rolle oder Liste). Beim Wechsel zu der Mitgliedsart werden sie begonnen, beim Wechsel weg von ihr oder beim Austritt beendet. Mitgliedsarten ohne Pflicht-Beitragsrolle können fehlen. Beitragsrollen dürfen keine Rollen einer Mitgliedsart und keine gemeinsamen Rollen sein. |
 | `optionalFeeRoles` | Optionale Beitragsrollen (Zusatzbeiträge) je Kürzel. Sie werden beim Wechsel nicht begonnen, bleiben aber bestehen, solange sie zur neuen Mitgliedsart gehören; sonst enden sie. Sie erscheinen nur im Schnellwechsel. Rollen mit Beitragszeitraum „einmalig“ gelten nur im Jahr ihres Beginns und werden bei einem Wechsel nicht ins Folgejahr übernommen. Eine Rolle darf bei mehreren Mitgliedsarten stehen, aber nicht zugleich Pflicht und optional derselben Mitgliedsart sein. |
+| `entryFeeRoles` | Eintrittsgebühren (z. B. Bearbeitungsgebühr): Beitragsrollen, die beim Vereinseintritt fällig werden, unabhängig von der Mitgliedsart. Der Schnellwechsel bietet sie bei jeder Mitgliedsart als Zusatzbeitrag an, aber nur im Eintrittsjahr (Mitgliedsart am 31.12. des Jahres, am 31.12. des Vorjahres kein Mitglied). Beim Wechsel der Mitgliedsart bleiben sie bestehen; einmalige gelten wie bei `optionalFeeRoles` nur im Jahr ihres Beginns. Sie dürfen nicht zugleich in `mandatoryFeeRoles` oder `optionalFeeRoles` stehen. |
 | `transitions` | Erlaubte Wechsel im Schnellwechsel: bisheriges Kürzel => neues Kürzel oder Liste neuer Kürzel. `''` steht für „kein Mitglied“ (als Schlüssel: Eintritt, als Ziel: Austritt), `'*'` für alle Ziele. Beibehalten ist immer erlaubt. Fehlt der Schlüssel, ist jeder Wechsel erlaubt; ist er vorhanden, erlaubt ein nicht genanntes bisheriges Kürzel keinen Wechsel (alle anderen Buttons sind dann gesperrt). |
 | `entryFromTypes` | Kürzel, deren Wechsel zu einer anderen Mitgliedsart als Vereinsbeitritt gilt (z. B. `['J']`: aus der Jugend). Die gemeinsamen Rollen beginnen dann neu am 1. Januar des gewählten Jahres und das Beitrittsdatum wird gesetzt. `''` steht für „kein Mitglied“ (Neueintritt). Ein Austritt ist nie ein Beitritt. Leer oder fehlend: kein Wechsel gilt als Beitritt. |
 | `entryDateField` | Interner Name des Admidio-Profilfelds (Typ Datum) für das Beitrittsdatum (Administration → Profilfelder, „Interner Name“). Beim Vereinsbeitritt wird es auf den 1. Januar des gewählten Jahres gesetzt. Leer oder fehlend: das Beitrittsdatum wird nicht gesetzt. Fehlt das Feld in Admidio oder ist es kein Datumsfeld, scheitert der Wechsel mit einer Fehlermeldung. |

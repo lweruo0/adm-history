@@ -145,6 +145,23 @@ final class MembershipTypeConfigTest extends TestCase
         self::assertNull($config->getTypeKeyForRole('Aktivbeitrag'));
     }
 
+    public function testEntryFeeRolesCountAsOptionalFeesOfAllTypes(): void
+    {
+        $config = new MembershipTypeConfig(array_merge(self::validConfig(), [
+            'mandatoryFeeRoles' => ['A' => 'Aktivbeitrag'],
+            'optionalFeeRoles'  => ['A' => ['Erstbesatz']],
+            'entryFeeRoles'     => 'Bearbeitungsgebühr',
+        ]));
+
+        self::assertSame(['Bearbeitungsgebühr'], $config->getEntryFeeRoles());
+        self::assertSame(['Erstbesatz', 'Bearbeitungsgebühr'], $config->getOptionalFeeRoleNames());
+        self::assertSame(['Aktivbeitrag', 'Erstbesatz', 'Bearbeitungsgebühr'], $config->getAllFeeRoleNames());
+        // keiner Mitgliedsart zugeordnet; angeboten wird sie im Schnellwechsel nur im Eintrittsjahr
+        $aktiv = $config->getType('A');
+        self::assertNotNull($aktiv);
+        self::assertSame(['Erstbesatz'], $aktiv->optionalFeeRoles);
+    }
+
     public function testFeeRolesDefaultToEmpty(): void
     {
         $config = new MembershipTypeConfig(self::validConfig());
@@ -155,6 +172,7 @@ final class MembershipTypeConfigTest extends TestCase
         self::assertSame([], $aktiv->optionalFeeRoles);
         self::assertSame([], $config->getAllFeeRoleNames());
         self::assertSame([], $config->getOptionalFeeRoleNames());
+        self::assertSame([], $config->getEntryFeeRoles());
     }
 
     public function testWithoutTransitionsEveryChangeIsAllowed(): void
@@ -264,6 +282,12 @@ final class MembershipTypeConfigTest extends TestCase
                 'mandatoryFeeRoles' => ['A' => ['Bootsgeld']],
                 'optionalFeeRoles'  => ['A' => ['bootsgeld']],
             ]), 'zugleich Pflicht und optional'],
+            'Eintrittsgebühr ist gemeinsame Rolle' => [array_merge($base, ['entryFeeRoles' => ['mitglied']]), 'Eintrittsgebühr „mitglied“'],
+            'Eintrittsgebühr ist auch optional'    => [array_merge($base, [
+                'optionalFeeRoles' => ['A' => ['Bearbeitungsgebühr']],
+                'entryFeeRoles'    => ['Bearbeitungsgebühr'],
+            ]), 'zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“'],
+            'Eintrittsgebühren kein Array'         => [array_merge($base, ['entryFeeRoles' => 5]), '„entryFeeRoles“'],
             'Beitragsrollen kein Array'            => [array_merge($base, ['mandatoryFeeRoles' => 'Aktivbeitrag']), '„mandatoryFeeRoles“'],
             'transitions kein Array'   => [array_merge($base, ['transitions' => 'A']), '„transitions“'],
             'transitions unbekannter Ausgang' => [array_merge($base, ['transitions' => ['X' => ['A']]]), 'unbekannte Kürzel „X“'],

@@ -236,16 +236,37 @@ final class YearHistory
 
     /**
      * Zustand eines änderbaren Jahres wie yearState(), ergänzt um die optionalen Beitragsrollen
-     * (Zusatzbeiträge) des Jahres; Grundlage der Buttons im Schnellwechsel.
+     * (Zusatzbeiträge) des Jahres, ob die Person am 31.12. des Vorjahres Mitglied war und ob das
+     * Jahr ihr Eintrittsjahr ist (isEntryYear()); Grundlage der Buttons im Schnellwechsel.
      *
      * @param array<int, array{type:string, begin:string, end:string}> $periods
      * @param array<int, array{begin:string, end:string}>              $commonPeriods Zeiträume in den gemeinsamen Rollen
      * @param array<int, array{role:string, begin:string, end:string}> $feePeriods    Zeiträume in den Beitragsrollen
-     * @return array{value:string, others:string[], unknown:bool, fees:string[]}
+     * @return array{value:string, others:string[], unknown:bool, fees:string[], memberBefore:bool, entry:bool}
      */
     public function yearStateWithFees(array $periods, array $commonPeriods, array $feePeriods, int $year): array
     {
-        return [...$this->yearState($periods, $year, $commonPeriods), 'fees' => $this->rolesInYear($feePeriods, $year)];
+        return [
+            ...$this->yearState($periods, $year, $commonPeriods),
+            'fees'         => $this->rolesInYear($feePeriods, $year),
+            'memberBefore' => $this->isMemberAtDate($periods, $commonPeriods, ($year - 1) . '-12-31'),
+            'entry'        => $this->isEntryYear($periods, $commonPeriods, $year),
+        ];
+    }
+
+    /**
+     * Ist das Jahr das Eintrittsjahr der Person, d. h. hat sie am 31.12. des Jahres eine
+     * Mitgliedsart und war am 31.12. des Vorjahres kein Mitglied (weder in einer Mitgliedsart
+     * noch in einer gemeinsamen Rolle)? Nur dann werden die Eintrittsgebühren („entryFeeRoles“)
+     * angeboten. Ein Wiedereintritt nach einer Lücke gilt ebenfalls als Eintritt.
+     *
+     * @param array<int, array{type:string, begin:string, end:string}> $periods       Zeiträume je Mitgliedsart
+     * @param array<int, array{begin:string, end:string}>              $commonPeriods Zeiträume in den gemeinsamen Rollen
+     */
+    public function isEntryYear(array $periods, array $commonPeriods, int $year): bool
+    {
+        return $this->typesAtDate($periods, $year . '-12-31') !== []
+            && !$this->isMemberAtDate($periods, $commonPeriods, ($year - 1) . '-12-31');
     }
 
     /**

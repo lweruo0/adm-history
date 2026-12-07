@@ -26,10 +26,13 @@ final class MembershipApi
     ) {
     }
 
-    /** Baut die Schnittstelle aus einem bestehenden Admidio-Kontext und der Konfigurationsdatei auf. */
-    public static function fromContext(AdmidioContext $context, string $configFile = __DIR__ . '/../mitgliedsarten.php'): self
+    /**
+     * Baut die Schnittstelle aus einem bestehenden Admidio-Kontext und der Konfigurationsdatei auf.
+     * @param string|null $configFile Konfigurationsdatei; null = MembershipTypeConfig::defaultFile()
+     */
+    public static function fromContext(AdmidioContext $context, ?string $configFile = null): self
     {
-        $config = MembershipTypeConfig::fromFile($configFile);
+        $config = MembershipTypeConfig::fromFile($configFile ?? MembershipTypeConfig::defaultFile());
         $loader = new HistoryLoader(new MembershipRepository($context), $config);
         $history = new YearHistory($config);
 

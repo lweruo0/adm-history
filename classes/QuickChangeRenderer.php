@@ -46,7 +46,8 @@ final class QuickChangeRenderer
         $page->addHtml('<div class="alert alert-secondary" role="alert"><i class="bi bi-info-circle"></i> '
             . 'Je Jahr ist die Mitgliedsart am 31.12. hervorgehoben. Ein Klick auf eine andere Mitgliedsart oder auf „Kündigung“ '
             . 'ändert die Mitgliedschaft ab dem 1. Januar des Jahres (nur die in mitgliedsarten.php erlaubten Wechsel sind aktiv). '
-            . 'Darunter stehen die Zusatzbeiträge der Mitgliedsart; ein Klick schaltet sie für das Jahr ein oder aus.</div>');
+            . 'Darunter stehen die Zusatzbeiträge der Mitgliedsart, im Eintrittsjahr auch die Eintrittsgebühren; '
+            . 'ein Klick schaltet sie für das Jahr ein oder aus.</div>');
 
         $states = [];
         $rows = [];
@@ -112,7 +113,7 @@ final class QuickChangeRenderer
     /**
      * Aufbau der Buttons, DataTables-Initialisierung und Speichern per fetch.
      *
-     * @param array<string, array{name:string, years:array<int, array{value:string, others:string[], unknown:bool, fees:string[]}>}> $states
+     * @param array<string, array{name:string, years:array<int, array{value:string, others:string[], unknown:bool, fees:string[], memberBefore:bool, entry:bool}>}> $states
      *        Zustand je Person (UUID) und Jahr
      */
     private function addJavascript(PagePresenter $page, array $states, string $saveUrl, string $csrfToken): void
@@ -139,6 +140,7 @@ final class QuickChangeRenderer
             'csrf'           => $csrfToken,
             'types'          => $types,
             'transitions'    => $this->config->getAllTransitions(),
+            'entryFees'      => $this->config->getEntryFeeRoles(),
             'entryFromTypes' => $this->config->getEntryFromTypes(),
             'entryHint'      => $this->config->getEntryHint(),
             'unknownTitle'   => 'Mitglied in ' . ($commonRoles === [] ? 'einer gemeinsamen Rolle' : '„' . implode('“, „', $commonRoles) . '“')
@@ -195,15 +197,17 @@ final class QuickChangeRenderer
                     types.className = "adm-quick-types";
                     types.setAttribute("role", "radiogroup");
                     types.setAttribute("aria-label", "Mitgliedsart " + year);
+                    // vor dem Eintritt (im Jahr und am 31.12. des Vorjahres nie Mitglied) heißt der Button „kein Mitglied“
+                    var neverMember = state.value === "" && !state.memberBefore && state.others.length === 0 && !state.unknown;
                     Object.keys(settings.types).concat([""]).forEach(function (key) {
                         var active = key === state.value;
-                        var text = key === "" ? "Kündigung" : settings.types[key].name;
+                        var text = key === "" ? (neverMember ? "kein Mitglied" : "Kündigung") : settings.types[key].name;
                         var title = key === ""
                             ? (active ? "Kein Mitglied am 31.12." + year : "Kündigung: kein Mitglied ab 01.01." + year)
                             : settings.types[key].label + (active ? " am 31.12." + year : " ab 01.01." + year);
                         var input = toggle(types, "radio", groupName, text, title, active, !active && allowed.indexOf(key) === -1);
                         input.classList.add("adm-quick-type");
-                        if (key === "") {
+                        if (key === "" && !neverMember) {
                             input.nextSibling.classList.add("adm-quick-cancel");
                         }
                         input.value = key;
@@ -223,11 +227,19 @@ final class QuickChangeRenderer
                     }
                     cell.appendChild(types);
 
-                    // Zusatzbeiträge der Mitgliedsart am 31.12., dazu vorhandene, die nicht (mehr) zu ihr gehören
+                    // Zusatzbeiträge der Mitgliedsart am 31.12., im Eintrittsjahr die Eintrittsgebühren,
+                    // dazu vorhandene, die nicht (mehr) zu ihr gehören
                     var fees = document.createElement("div");
                     fees.className = "adm-quick-fees";
                     var type = settings.types[state.value];
                     var names = type ? type.optionalFees.slice() : [];
+                    if (type && state.entry) {
+                        settings.entryFees.forEach(function (name) {
+                            if (names.indexOf(name) === -1) {
+                                names.push(name);
+                            }
+                        });
+                    }
                     state.fees.forEach(function (name) {
                         if (names.indexOf(name) === -1) {
                             names.push(name);
@@ -337,9 +349,11 @@ final class QuickChangeRenderer
                             renderCell(cell);
                             return;
                         }
-                        // Zusatzbeiträge bleiben, soweit sie auch zur neuen Mitgliedsart gehören
+                        // Zusatzbeiträge bleiben, soweit sie auch zur neuen Mitgliedsart gehören; Eintrittsgebühren bleiben immer
                         var newType = settings.types[art];
-                        var keep = newType ? state.fees.filter(function (fee) { return newType.optionalFees.indexOf(fee) !== -1; }) : [];
+                        var keep = newType ? state.fees.filter(function (fee) {
+                            return newType.optionalFees.indexOf(fee) !== -1 || settings.entryFees.indexOf(fee) !== -1;
+                        }) : [];
                         save(cell, art, keep);
                         return;
                     }

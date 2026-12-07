@@ -188,13 +188,49 @@ final class YearHistoryTest extends TestCase
         ];
 
         self::assertSame(
-            ['value' => 'A', 'others' => ['P'], 'unknown' => false, 'fees' => ['Bootsbeitrag', 'Erstbesatz']],
+            ['value' => 'A', 'others' => ['P'], 'unknown' => false, 'fees' => ['Bootsbeitrag', 'Erstbesatz'], 'memberBefore' => true, 'entry' => false],
             $this->history->yearStateWithFees($periods, [], $feePeriods, 2026)
         );
         self::assertSame(
-            ['value' => 'A', 'others' => [], 'unknown' => false, 'fees' => ['Bootsbeitrag']],
+            ['value' => 'A', 'others' => [], 'unknown' => false, 'fees' => ['Bootsbeitrag'], 'memberBefore' => true, 'entry' => false],
             $this->history->yearStateWithFees($periods, [], $feePeriods, 2027)
         );
+    }
+
+    public function testEntryYearIsFirstYearWithTypeAfterNoMembershipAtPreviousYearEnd(): void
+    {
+        $periods = [
+            ['type' => 'J', 'begin' => '2027-01-01', 'end' => '2029-12-31'],
+            ['type' => 'A', 'begin' => '2030-01-01', 'end' => '2031-06-30'],
+            ['type' => 'P', 'begin' => '2033-03-01', 'end' => '9999-12-31'],
+        ];
+
+        self::assertFalse($this->history->isEntryYear($periods, [], 2026));
+        self::assertTrue($this->history->isEntryYear($periods, [], 2027));
+        self::assertFalse($this->history->isEntryYear($periods, [], 2028));
+        // Wechsel Jugend → Aktiv ist kein Eintrittsjahr
+        self::assertFalse($this->history->isEntryYear($periods, [], 2030));
+        // Austritt im Jahr: am 31.12. keine Mitgliedsart
+        self::assertFalse($this->history->isEntryYear($periods, [], 2031));
+        // Wiedereintritt nach einer Lücke
+        self::assertTrue($this->history->isEntryYear($periods, [], 2033));
+        // in einer gemeinsamen Rolle am 31.12. des Vorjahres: schon Mitglied
+        self::assertFalse($this->history->isEntryYear($periods, [['begin' => '2026-06-01', 'end' => '9999-12-31']], 2027));
+    }
+
+    public function testYearStateWithFeesBeforeEntryReportsNoEarlierMembership(): void
+    {
+        $periods = [['type' => 'A', 'begin' => '2027-01-01', 'end' => '9999-12-31']];
+
+        $before = $this->history->yearStateWithFees($periods, [], [], 2026);
+        self::assertSame('', $before['value']);
+        self::assertFalse($before['memberBefore']);
+        self::assertFalse($before['entry']);
+
+        $entry = $this->history->yearStateWithFees($periods, [], [], 2027);
+        self::assertSame('A', $entry['value']);
+        self::assertFalse($entry['memberBefore']);
+        self::assertTrue($entry['entry']);
     }
 
     public function testFirstYearAcrossUsers(): void

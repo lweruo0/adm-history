@@ -60,7 +60,7 @@ try {
     $context = AdmidioContext::fromGlobals();
     $pluginFolderUrl = ADMIDIO_URL . FOLDER_PLUGINS . '/' . basename(__DIR__);
     $pageUrl = $pluginFolderUrl . '/quick_change.php';
-    $config = MembershipTypeConfig::fromFile(__DIR__ . '/mitgliedsarten.php');
+    $config = MembershipTypeConfig::fromFile(MembershipTypeConfig::defaultFile());
     $loader = new HistoryLoader(new MembershipRepository($context), $config);
     $history = new YearHistory($config);
 

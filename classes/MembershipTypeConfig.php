@@ -54,6 +54,13 @@ final class MembershipTypeConfig
     private string $entryDateField = '';
 
     /**
+     * Beitragsrollen, die beim Vereinseintritt fällig werden (z. B. Bearbeitungsgebühr): im
+     * Schnellwechsel bei jeder Mitgliedsart als Zusatzbeitrag angeboten, aber nur im Eintrittsjahr
+     * @var string[]
+     */
+    private array $entryFeeRoles = [];
+
+    /**
      * @param array<string, mixed> $config Inhalt von mitgliedsarten.php
      * @throws InvalidArgumentException bei ungültiger Konfiguration
      */
@@ -116,6 +123,19 @@ final class MembershipTypeConfig
                 throw new InvalidArgumentException('Konfiguration: Beitragsrolle „' . reset($both) . '“ ist für „' . $key . '“ zugleich Pflicht und optional.');
             }
             $this->types[$key] = new MembershipType($key, $data['name'], $data['color'], $data['roles'], $mandatory[$key] ?? [], $optional[$key] ?? []);
+        }
+
+        // Eintrittsgebühren gelten für alle Mitgliedsarten; sie dürfen nicht zugleich Rolle einer
+        // Mitgliedsart, gemeinsame Rolle oder Pflicht- bzw. optionale Beitragsrolle sein
+        $this->entryFeeRoles = self::roleList($config['entryFeeRoles'] ?? [], '„entryFeeRoles“');
+        $otherFeeRoles = array_map(mb_strtolower(...), array_merge(...array_values($mandatory), ...array_values($optional)));
+        foreach ($this->entryFeeRoles as $role) {
+            if (isset($seenRoles[mb_strtolower($role)])) {
+                throw new InvalidArgumentException('Konfiguration: Eintrittsgebühr „' . $role . '“ ist zugleich Rolle einer Mitgliedsart oder gemeinsame Rolle.');
+            }
+            if (in_array(mb_strtolower($role), $otherFeeRoles, true)) {
+                throw new InvalidArgumentException('Konfiguration: Eintrittsgebühr „' . $role . '“ steht zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“.');
+            }
         }
 
         $historyYears = $config['historyYears'] ?? 15;
@@ -300,6 +320,22 @@ final class MembershipTypeConfig
     }
 
     /**
+     * Liefert den Pfad der zu verwendenden Konfigurationsdatei: adm_my_files/adm-history/config.php,
+     * falls vorhanden (bleibt bei Plugin-Updates unberührt), sonst die mitgelieferte
+     * mitgliedsarten.php im Plugin-Ordner.
+     */
+    public static function defaultFile(): string
+    {
+        if (defined('ADMIDIO_PATH') && defined('FOLDER_DATA')) {
+            $dataFile = ADMIDIO_PATH . FOLDER_DATA . '/adm-history/config.php';
+            if (is_file($dataFile)) {
+                return $dataFile;
+            }
+        }
+        return dirname(__DIR__) . '/mitgliedsarten.php';
+    }
+
+    /**
      * Lädt die Konfigurationsdatei und erzeugt daraus die Konfiguration.
      * @throws InvalidArgumentException wenn die Datei fehlt oder kein Array liefert
      */
@@ -356,7 +392,7 @@ final class MembershipTypeConfig
     }
 
     /**
-     * @return string[] Alle Beitragsrollen (Pflicht und optional) aller Mitgliedsarten, ohne Doppelte
+     * @return string[] Alle Beitragsrollen (Pflicht, optional und Eintrittsgebühren) aller Mitgliedsarten, ohne Doppelte
      */
     public function getAllFeeRoleNames(): array
     {
@@ -365,10 +401,13 @@ final class MembershipTypeConfig
             $names = array_merge($names, $type->mandatoryFeeRoles, $type->optionalFeeRoles);
         }
 
-        return array_values(array_unique($names));
+        return array_values(array_unique(array_merge($names, $this->entryFeeRoles)));
     }
 
-    /** @return string[] Alle optionalen Beitragsrollen (Zusatzbeiträge) aller Mitgliedsarten, ohne Doppelte */
+    /**
+     * @return string[] Alle optionalen Beitragsrollen (Zusatzbeiträge) aller Mitgliedsarten einschließlich
+     *                  der Eintrittsgebühren, ohne Doppelte
+     */
     public function getOptionalFeeRoleNames(): array
     {
         $names = [];
@@ -376,7 +415,13 @@ final class MembershipTypeConfig
             $names = array_merge($names, $type->optionalFeeRoles);
         }
 
-        return array_values(array_unique($names));
+        return array_values(array_unique(array_merge($names, $this->entryFeeRoles)));
+    }
+
+    /** @return string[] Eintrittsgebühren: Zusatzbeiträge aller Mitgliedsarten, die nur im Eintrittsjahr angeboten werden */
+    public function getEntryFeeRoles(): array
+    {
+        return $this->entryFeeRoles;
     }
 
     /** @return string[] Alle Rollennamen inklusive der gemeinsamen Rollen und Beitragsrollen */

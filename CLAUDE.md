@@ -49,9 +49,11 @@ Die wichtigsten Regeln daraus, die in diesem Repo gelten:
   Constructor Promotion, benannte Argumente, `static fn`, `str_starts_with` usw.
 - **Namespace**: alle Klassen liegen unter `AdmHistory\` in `classes/`, eine Klasse pro Datei,
   alle Klassen sind `final`.
-- **Konfiguration**: `mitgliedsarten.php` ist die einzige Stelle, an der Mitgliedsarten, deren
+- **Konfiguration**: `mitgliedsarten.php` ist die einzige Stelle im Repo, an der Mitgliedsarten, deren
   Rollen, Farben und gemeinsame Rollen stehen. Sie ist zugleich das dokumentierte Beispiel (README
-  und Doc-Blöcke verweisen nur darauf). Gelesen und geprüft wird sie ausschließlich über
+  und Doc-Blöcke verweisen nur darauf). Auf dem Server liegt die echte Konfiguration in
+  `adm_my_files/adm-history/config.php` (gleicher Aufbau); welche Datei gilt, entscheidet nur
+  `MembershipTypeConfig::defaultFile()`. Gelesen und geprüft wird sie ausschließlich über
   `MembershipTypeConfig`; Prüfungen der Konfiguration gehören dorthin, nicht in den Controller.
 - **Admidio-API**: Klassen aus dem Admidio-Kern per `use Admidio\...` einbinden, keine Kopien.
   Globale Admidio-Variablen (`$gDb`, `$gCurrentUser`, ...) werden nur in `index.php`, `overview.php`

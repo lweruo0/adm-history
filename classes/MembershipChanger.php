@@ -64,13 +64,16 @@ final class MembershipChanger
             $targetRoleIds = [];
         } else {
             // Rollen der neuen Mitgliedsart, gemeinsame Rollen und Pflicht-Beitragsrollen beginnen;
-            // optionale Beitragsrollen der neuen Mitgliedsart bleiben, wie sie sind;
+            // optionale Beitragsrollen der neuen Mitgliedsart und Eintrittsgebühren bleiben, wie sie sind;
             // alle übrigen Mitgliedsart- und Beitragsrollen enden
             $targetRoleIds = $this->loader->getRoleIds(array_merge($newType->roleNames, $this->config->getCommonRoles(), $newType->mandatoryFeeRoles));
             // einmalige Beitragsrollen werden nicht ins Wechseljahr übernommen, sie enden am Vortag
             $keepRoleIds = array_merge(
                 $targetRoleIds,
-                array_diff($this->loader->getRoleIds($newType->optionalFeeRoles), $this->loader->getOneTimeFeeRoleIds())
+                array_diff(
+                    $this->loader->getRoleIds(array_merge($newType->optionalFeeRoles, $this->config->getEntryFeeRoles())),
+                    $this->loader->getOneTimeFeeRoleIds()
+                )
             );
             $stopRoleIds = array_values(array_diff(
                 array_merge($this->loader->getTypeRoleIds(), $this->loader->getFeeRoleIds()),
@@ -92,7 +95,8 @@ final class MembershipChanger
     /**
      * Fügt einer Person ab dem 1. Januar des Jahres einen Zusatzbeitrag (optionale Beitragsrolle)
      * hinzu. Erlaubt sind nur optionale Beitragsrollen der Mitgliedsart, die die Person am 31.12.
-     * des Jahres hat. Einmalige Beitragsrollen enden am 31. Dezember desselben Jahres, alle anderen
+     * des Jahres hat, und die Eintrittsgebühren („entryFeeRoles“), wenn das Jahr ihr Eintrittsjahr
+     * ist. Einmalige Beitragsrollen enden am 31. Dezember desselben Jahres, alle anderen
      * laufen offen weiter.
      *
      * @param array<string, mixed> $user     Person aus HistoryLoader::loadUser()
@@ -111,6 +115,12 @@ final class MembershipChanger
             throw new RuntimeException('Ohne Mitgliedsart im Jahr ' . $year . ' kann kein Zusatzbeitrag hinzugefügt werden.');
         }
         $configuredName = $this->matchRoleName($roleName, $currentType->optionalFeeRoles);
+        if ($configuredName === null) {
+            $configuredName = $this->matchRoleName($roleName, $this->config->getEntryFeeRoles());
+            if ($configuredName !== null && !$this->history->isEntryYear($user['periods'], $user['commonPeriods'], $year)) {
+                throw new RuntimeException('„' . $configuredName . '“ ist nur im Eintrittsjahr möglich; ' . $year . ' ist nicht das Eintrittsjahr.');
+            }
+        }
         if ($configuredName === null) {
             throw new RuntimeException('„' . $roleName . '“ ist kein Zusatzbeitrag der Mitgliedsart „' . $currentType->label() . '“.');
         }

@@ -84,7 +84,7 @@ try {
     }
 
     $context = AdmidioContext::fromGlobals();
-    $config = MembershipTypeConfig::fromFile(__DIR__ . '/mitgliedsarten.php');
+    $config = MembershipTypeConfig::fromFile(MembershipTypeConfig::defaultFile());
     $repository = new MembershipRepository($context);
     $counter = new MemberCounter();
     $overviewUrl = ADMIDIO_URL . FOLDER_PLUGINS . '/' . basename(__DIR__) . '/overview.php';

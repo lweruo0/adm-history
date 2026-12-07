@@ -15,6 +15,7 @@
  *   - die Pflicht-Beitragsrollen (mandatoryFeeRoles) der neuen Mitgliedsart werden begonnen,
  *     optionale Beitragsrollen (optionalFeeRoles) der neuen Mitgliedsart bleiben, alle übrigen
  *     Beitragsrollen werden beendet,
+ *   - Eintrittsgebühren (entryFeeRoles) bleiben bestehen,
  *   - gilt der Wechsel als Vereinsbeitritt (entryFromTypes, z. B. aus der Jugend), beginnen die
  *     gemeinsamen Rollen neu am Stichtag und das Beitrittsdatum (Profilfeld entryDateField) wird
  *     auf den Stichtag gesetzt.
@@ -80,11 +81,18 @@ return [
     // Admidio) zählen nur im Jahr ihres Beginns und werden beim Wechsel nicht ins Folgejahr
     // übernommen. Eine Rolle darf bei mehreren Mitgliedsarten stehen.
     'optionalFeeRoles' => [
-        'A' => ['Bearbeitungsgebühr', 'Bootsbeitrag', 'Erstbesatz', 'Erstbesatz 1JJ', 'Erstbesatz 2JJ', 'Erstbesatz 3JJ', 'Erstbesatz 4JJ', 'Erstbesatz 5JJ'],
+        'A' => ['Bootsbeitrag', 'Erstbesatz', 'Erstbesatz 1JJ', 'Erstbesatz 2JJ', 'Erstbesatz 3JJ', 'Erstbesatz 4JJ', 'Erstbesatz 5JJ'],
         'F' => ['Förderbeitrag 100€', 'Förderbeitrag 50€', 'Förderbeitrag 25€', 'Förderbeitrag 20€', 'Förderbeitrag 12€'],
         'J' => ['2.Angel', 'Erstbesatz unbezahlt'],
         'P' => ['Erstbesatz unbezahlt'],
     ],
+
+    // Eintrittsgebühren: Beitragsrollen, die beim Vereinseintritt fällig werden, unabhängig von der
+    // Mitgliedsart. Der Schnellwechsel bietet sie bei jeder Mitgliedsart als Zusatzbeitrag an, aber
+    // nur im Eintrittsjahr (Mitgliedsart am 31.12. des Jahres, am 31.12. des Vorjahres kein Mitglied).
+    // Beim Wechsel der Mitgliedsart bleiben sie bestehen (einmalige wie bei „optionalFeeRoles“).
+    // Sie dürfen nicht zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“ stehen.
+    'entryFeeRoles' => ['Bearbeitungsgebühr'],
 
     // Kacheln auf der Admidio-Übersichtsseite (overview.php, Einbindung siehe README): je Zeile die
     // Anzahl der Personen, die am 1. Januar und am 31. Dezember des Vorjahres, des aktuellen Jahres
