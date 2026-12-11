@@ -82,7 +82,7 @@ return [
     // übernommen. Eine Rolle darf bei mehreren Mitgliedsarten stehen.
     'optionalFeeRoles' => [
         'A' => ['Bootsbeitrag', 'Erstbesatz', 'Erstbesatz 1JJ', 'Erstbesatz 2JJ', 'Erstbesatz 3JJ', 'Erstbesatz 4JJ', 'Erstbesatz 5JJ'],
-        'F' => ['Förderbeitrag 100€', 'Förderbeitrag 50€', 'Förderbeitrag 25€', 'Förderbeitrag 20€', 'Förderbeitrag 12€'],
+        'F' => ['Förderbeitrag 100€', 'Förderbeitrag 50€', 'Förderbeitrag 25€', 'Förderbeitrag 20€', 'Förderbeitrag 12€', 'Erstbesatz unbezahlt'],
         'J' => ['2.Angel', 'Erstbesatz unbezahlt'],
         'P' => ['Erstbesatz unbezahlt'],
     ],
