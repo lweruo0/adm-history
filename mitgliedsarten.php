@@ -81,10 +81,18 @@ return [
     // Admidio) zählen nur im Jahr ihres Beginns und werden beim Wechsel nicht ins Folgejahr
     // übernommen. Eine Rolle darf bei mehreren Mitgliedsarten stehen.
     'optionalFeeRoles' => [
-        'A' => ['Bootsbeitrag', 'Erstbesatz', 'Erstbesatz 1JJ', 'Erstbesatz 2JJ', 'Erstbesatz 3JJ', 'Erstbesatz 4JJ', 'Erstbesatz 5JJ'],
+        'A' => ['Bootsbeitrag'],
         'F' => ['Förderbeitrag 100€', 'Förderbeitrag 50€', 'Förderbeitrag 25€', 'Förderbeitrag 20€', 'Förderbeitrag 12€', 'Erstbesatz unbezahlt'],
         'J' => ['2.Angel', 'Erstbesatz unbezahlt'],
         'P' => ['Erstbesatz unbezahlt'],
+    ],
+
+    // Einmalige einjährige Beitragsrollen (Zusatzbeiträge) je Mitgliedsart
+    'optionalFeeRoles_onejear' => [
+        'A' => [['Erstbesatz', 'Erstbesatz 1JJ', 'Erstbesatz 2JJ', 'Erstbesatz 3JJ', 'Erstbesatz 4JJ', 'Erstbesatz 5JJ'], 'Bearbeitungsgebühr'],
+        'F' => [],
+        'J' => [],
+        'P' => [],
     ],
 
     // Eintrittsgebühren: Beitragsrollen, die beim Vereinseintritt fällig werden, unabhängig von der
@@ -93,6 +101,7 @@ return [
     // Beim Wechsel der Mitgliedsart bleiben sie bestehen (einmalige wie bei „optionalFeeRoles“).
     // Sie dürfen nicht zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“ stehen.
     'entryFeeRoles' => ['Bearbeitungsgebühr'],
+    'entryFeeRoles_twojears' => ['Probezeit'],
 
     // Kacheln auf der Admidio-Übersichtsseite (overview.php, Einbindung siehe README): je Zeile die
     // Anzahl der Personen, die am 1. Januar und am 31. Dezember des Vorjahres, des aktuellen Jahres
