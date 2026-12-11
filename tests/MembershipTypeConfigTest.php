@@ -369,6 +369,125 @@ final class MembershipTypeConfigTest extends TestCase
         new MembershipTypeConfig(array_replace(['commonRoles' => []], $config));
     }
 
+    /** @return array<string, mixed> Konfiguration mit Optionen und Eintrittsrollen */
+    private static function optionConfig(): array
+    {
+        return [
+            'types' => [
+                'A' => ['name' => 'Aktiv',  'color' => 'blue',  'roles' => ['Aktiv']],
+                'F' => ['name' => 'Förder', 'color' => 'red',   'roles' => ['Förder']],
+                'J' => ['name' => 'Jugend', 'color' => 'green', 'roles' => ['Jugend']],
+            ],
+            'commonRoles'      => ['Mitglied'],
+            'optionalFeeRoles' => [
+                'A' => ['Bootsbeitrag'],
+                'F' => ['Förderbeitrag 12€', 'Förderbeitrag 50€', 'Erstbesatz unbezahlt'],
+                'J' => ['2.Angel', 'Erstbesatz unbezahlt'],
+            ],
+            'oneTimeFeeRoles' => ['A' => [['Erstbesatz', 'Erstbesatz 1JJ']]],
+            'entryFeeRoles'   => ['Bearbeitungsgebühr'],
+            'probationRoles'  => ['Probezeit'],
+            'options'         => [
+                'boot'         => ['role' => 'bootsbeitrag', 'types' => ['A']],
+                'zweite_angel' => ['role' => '2.Angel', 'types' => 'J'],
+                'foerder_12'   => ['role' => 'Förderbeitrag 12€', 'types' => ['F'], 'group' => 'foerder'],
+                'foerder_50'   => ['role' => 'Förderbeitrag 50€', 'types' => ['F'], 'group' => 'foerder'],
+            ],
+            'entryRoles' => [
+                'A' => ['Bearbeitungsgebühr', 'erstbesatz', 'Probezeit'],
+                'J' => ['Bearbeitungsgebühr', 'Erstbesatz unbezahlt'],
+            ],
+        ];
+    }
+
+    public function testReadsOptionsAndEntryRoles(): void
+    {
+        $config = new MembershipTypeConfig(self::optionConfig());
+
+        self::assertSame(['boot', 'zweite_angel', 'foerder_12', 'foerder_50'], array_keys($config->getOptions()));
+        self::assertSame('Bootsbeitrag', $config->getOptions()['boot']['role']);
+        self::assertSame(['J'], $config->getOptions()['zweite_angel']['types']);
+        self::assertSame(['foerder_12', 'foerder_50'], $config->getOptionKeysForType('F'));
+        self::assertSame([], $config->getOptionKeysForType('X'));
+        self::assertSame(['Bootsbeitrag', '2.Angel', 'Förderbeitrag 12€', 'Förderbeitrag 50€'], $config->getOptionRoleNames());
+        self::assertSame(['Bearbeitungsgebühr', 'Erstbesatz', 'Probezeit'], $config->getEntryRoles('A'));
+        self::assertSame([], $config->getEntryRoles('F'));
+    }
+
+    public function testResolvesOptionRolesAndBack(): void
+    {
+        $config = new MembershipTypeConfig(self::optionConfig());
+
+        self::assertSame(['Förderbeitrag 50€'], $config->getOptionRoles('F', [' FOERDER_50 ', 'foerder_50']));
+        self::assertSame([], $config->getOptionRoles('A', []));
+        self::assertSame(['zweite_angel'], $config->getOptionKeysForRoles('J', ['2.angel', 'Erstbesatz unbezahlt']));
+        self::assertSame([], $config->getOptionKeysForRoles('A', ['2.Angel']));
+    }
+
+    /** @return array<string, array{0:string, 1:string[], 2:string}> */
+    public static function invalidOptionChoices(): array
+    {
+        return [
+            'unbekannt'        => ['A', ['segeln'], 'Unbekannte Option „segeln“'],
+            'falsche Art'      => ['A', ['zweite_angel'], 'nicht vorgesehen'],
+            'gleiche Gruppe'   => ['F', ['foerder_12', 'foerder_50'], 'schließen sich aus'],
+        ];
+    }
+
+    /** @param string[] $keys */
+    #[DataProvider('invalidOptionChoices')]
+    public function testRejectsInvalidOptionChoice(string $type, array $keys, string $expectedMessagePart): void
+    {
+        $config = new MembershipTypeConfig(self::optionConfig());
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($expectedMessagePart);
+
+        $config->getOptionRoles($type, $keys);
+    }
+
+    /** @return array<string, array{0:array<string, mixed>, 1:string}> */
+    public static function invalidOptionConfigs(): array
+    {
+        $base = self::optionConfig();
+
+        return [
+            'options kein Array'      => [array_merge($base, ['options' => 'boot']), '„options“'],
+            'Schlüssel ungültig'      => [array_merge($base, ['options' => ['Boot' => ['role' => 'Bootsbeitrag', 'types' => ['A']]]]), 'Schlüssel nur aus'],
+            'Option kein Array'       => [array_merge($base, ['options' => ['boot' => 'Bootsbeitrag']]), 'muss ein Array sein'],
+            'Option ohne Rolle'       => [array_merge($base, ['options' => ['boot' => ['types' => ['A']]]]), 'keine Rolle'],
+            'Option ohne Art'         => [array_merge($base, ['options' => ['boot' => ['role' => 'Bootsbeitrag', 'types' => []]]]), 'keine Mitgliedsart'],
+            'Option unbekannte Art'   => [array_merge($base, ['options' => ['boot' => ['role' => 'Bootsbeitrag', 'types' => ['X']]]]), 'unbekannte Kürzel „X“'],
+            'Option keine Zusatzrolle' => [array_merge($base, ['options' => ['boot' => ['role' => 'Bootsbeitrag', 'types' => ['J']]]]), 'keine optionale Beitragsrolle von „J“'],
+            'Rolle in zwei Optionen'  => [array_merge($base, ['options' => [
+                'boot'  => ['role' => 'Bootsbeitrag', 'types' => ['A']],
+                'boot2' => ['role' => 'Bootsbeitrag', 'types' => ['A']],
+            ]]), 'mehreren Optionen'],
+            'Gruppe kein Text'        => [array_merge($base, ['options' => ['boot' => ['role' => 'Bootsbeitrag', 'types' => ['A'], 'group' => 1]]]), '„group“'],
+            'entryRoles kein Array'   => [array_merge($base, ['entryRoles' => 'A']), '„entryRoles“'],
+            'entryRoles unbekannte Art' => [array_merge($base, ['entryRoles' => ['X' => ['Probezeit']]]), 'unbekannte Kürzel „X“'],
+            'entryRoles fremde Rolle' => [array_merge($base, ['entryRoles' => ['J' => ['Erstbesatz']]]), '„Erstbesatz“ ist weder'],
+        ];
+    }
+
+    /** @param array<string, mixed> $config */
+    #[DataProvider('invalidOptionConfigs')]
+    public function testRejectsInvalidOptionConfiguration(array $config, string $expectedMessagePart): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($expectedMessagePart);
+
+        new MembershipTypeConfig($config);
+    }
+
+    public function testExampleConfigurationIsValid(): void
+    {
+        $config = MembershipTypeConfig::fromFile(dirname(__DIR__) . '/mitgliedsarten.php');
+
+        self::assertSame(['Bootsbeitrag'], $config->getOptionRoles('A', ['boot']));
+        self::assertSame(['Bearbeitungsgebühr', 'Erstbesatz', 'Probezeit'], $config->getEntryRoles('A'));
+    }
+
     public function testFromFileRequiresExistingFile(): void
     {
         $this->expectException(InvalidArgumentException::class);

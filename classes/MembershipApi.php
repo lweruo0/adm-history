@@ -1,12 +1,17 @@
 <?php
 namespace AdmHistory;
 
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
  * Programmierschnittstelle für den Schnellwechsel (quick_change.php) und andere Plugins auf
  * demselben Server (z. B. eine eigene REST-API): setzt Mitgliedsart und optionale Beitragsrollen
  * (Zusatzbeiträge) einer Person ab dem 1. Januar eines Jahres in einem Aufruf.
+ *
+ * Zwei Wege: change() mit den Rollennamen der Zusatzbeiträge (genau diese gelten danach im Jahr) oder
+ * changeWithOptions() mit den Schlüsseln aus „options“ (nur diese Zusatzbeiträge werden verwaltet;
+ * im Eintrittsjahr kommen die „entryRoles“ der Mitgliedsart dazu).
  *
  * Aufruf aus einem anderen Plugin: nach system/common.php die Datei autoload.php dieses Plugins
  * einbinden und MembershipApi::fromContext(AdmidioContext::fromGlobals())->change(...) aufrufen.
@@ -56,15 +61,8 @@ final class MembershipApi
      */
     public function change(string $userUuid, int $year, string $art, array $fee = []): array
     {
-        $currentYear = (int) date('Y');
-        if ($year !== $currentYear && $year !== $currentYear + 1) {
-            throw new RuntimeException('Änderungen sind nur für das aktuelle Jahr (' . $currentYear . ') und das Folgejahr möglich.');
-        }
-
-        $user = $this->loader->loadUser($userUuid);
-        if ($user === null) {
-            throw new RuntimeException('Die Person „' . $userUuid . '“ wurde nicht gefunden.');
-        }
+        $this->assertEditableYear($year);
+        $user = $this->loadUserOrFail($userUuid);
 
         $type = $this->resolveType($art);
         if ($type === null && $fee !== []) {
@@ -85,6 +83,122 @@ final class MembershipApi
             'fees'       => $this->history->rolesInYear($user['feePeriods'], $year),
             'operations' => $operations,
         ];
+    }
+
+    /**
+     * Setzt die Mitgliedsart einer Person ab dem 1. Januar des Jahres (wie change()) und wählt die
+     * Zusatzbeiträge über Optionen („options“ in der Konfiguration) statt über Rollennamen:
+     *   - Verwaltet werden nur die Rollen der Optionen: gewählte werden ergänzt, nicht gewählte entfernt.
+     *     $options = null behält die bisherigen Optionen, soweit sie zur neuen Mitgliedsart gehören.
+     *   - Übrige Zusatzbeiträge des Jahres (z. B. Bearbeitungsgebühr, Erstbesatz) bleiben unverändert.
+     *   - Ist das Jahr nach der Änderung das Eintrittsjahr (am 31.12. des Vorjahres kein Mitglied, siehe
+     *     YearHistory::isEntryYear()), werden die „entryRoles“ der Mitgliedsart gesetzt. Ein Eintritt, der
+     *     direkt an eine endende Mitgliedschaft anschließt (Austritt zum 31.12. aufgehoben), ist kein
+     *     Eintritt. Ein wiederholter Aufruf ändert nichts mehr.
+     *
+     * @param string        $userUuid Person, UUID
+     * @param int           $year     Jahr, ab dessen 1. Januar die Änderung gilt (aktuelles Jahr oder Folgejahr)
+     * @param string        $art      Kürzel oder Name der neuen Mitgliedsart, '' = kein Mitglied
+     * @param string[]|null $options  Schlüssel der gewählten Optionen; null = bisherige behalten
+     * @return array{type:string, options:string[], fees:string[], entry:bool, operations:int} Kürzel, Optionen und
+     *         Beitragsrollen im Jahr nach der Änderung, ob das Jahr das Eintrittsjahr ist, Anzahl der Datenbankoperationen
+     * @throws RuntimeException bei unbekannter Person, Mitgliedsart oder Option, nicht vorgesehenem Wechsel oder
+     *                          Zusatzbeitrag, unzulässigem Jahr oder fehlenden Rechten
+     */
+    public function changeWithOptions(string $userUuid, int $year, string $art, ?array $options = null): array
+    {
+        $this->assertEditableYear($year);
+        $user = $this->loadUserOrFail($userUuid);
+
+        $type = $this->resolveType($art);
+        if ($type === null && $options !== null && $options !== []) {
+            throw new RuntimeException('Ohne Mitgliedsart können keine Optionen gesetzt werden.');
+        }
+        // Optionen vor jeder Änderung prüfen, damit ein Tippfehler nichts halb ändert
+        $chosen = null;
+        if ($type !== null && $options !== null) {
+            try {
+                $chosen = $this->config->getOptionRoles($type->key, $options);
+            } catch (InvalidArgumentException $e) {
+                throw new RuntimeException($e->getMessage(), 0, $e);
+            }
+        }
+
+        $operations = $this->changer->change($user, $year, $type);
+        $user = $this->loader->loadUser($userUuid) ?? $user;
+
+        $entry = false;
+        if ($type !== null) {
+            $current = $this->history->rolesInYear($user['feePeriods'], $year);
+            if ($chosen === null) {
+                $chosen = $this->config->getOptionRoles($type->key, $this->config->getOptionKeysForRoles($type->key, $current));
+            }
+            $optionRoles = array_map(mb_strtolower(...), $this->config->getOptionRoleNames());
+            $desired = array_merge(
+                array_filter($current, static fn(string $roleName): bool => !in_array(mb_strtolower($roleName), $optionRoles, true)),
+                $chosen
+            );
+            $entry = $this->history->isEntryYear($user['periods'], $user['commonPeriods'], $year);
+            if ($entry) {
+                $desired = array_merge($desired, $this->config->getEntryRoles($type->key));
+            }
+            $desired = $this->uniqueNames($desired);
+
+            foreach ($this->feeDiff($user, $year, $desired) as $step) {
+                $operations += $step($user);
+                $user = $this->loader->loadUser($userUuid) ?? $user;
+            }
+        }
+
+        $fees = $this->history->rolesInYear($user['feePeriods'], $year);
+
+        return [
+            'type'       => $type->key ?? '',
+            'options'    => $type === null ? [] : $this->config->getOptionKeysForRoles($type->key, $fees),
+            'fees'       => $fees,
+            'entry'      => $entry,
+            'operations' => $operations,
+        ];
+    }
+
+    /**
+     * @throws RuntimeException wenn das Jahr weder das aktuelle noch das Folgejahr ist
+     */
+    private function assertEditableYear(int $year): void
+    {
+        $currentYear = (int) date('Y');
+        if ($year !== $currentYear && $year !== $currentYear + 1) {
+            throw new RuntimeException('Änderungen sind nur für das aktuelle Jahr (' . $currentYear . ') und das Folgejahr möglich.');
+        }
+    }
+
+    /**
+     * @return array<string, mixed> Person aus HistoryLoader::loadUser()
+     * @throws RuntimeException wenn die Person nicht gefunden wird
+     */
+    private function loadUserOrFail(string $userUuid): array
+    {
+        $user = $this->loader->loadUser($userUuid);
+        if ($user === null) {
+            throw new RuntimeException('Die Person „' . $userUuid . '“ wurde nicht gefunden.');
+        }
+
+        return $user;
+    }
+
+    /**
+     * Entfernt Doppelte ohne Beachtung der Groß-/Kleinschreibung (erste Schreibweise bleibt).
+     * @param string[] $names
+     * @return string[]
+     */
+    private function uniqueNames(array $names): array
+    {
+        $result = [];
+        foreach ($names as $name) {
+            $result[mb_strtolower($name)] ??= $name;
+        }
+
+        return array_values($result);
     }
 
     /**

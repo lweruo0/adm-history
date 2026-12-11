@@ -77,6 +77,21 @@ final class MembershipTypeConfig
     private array $oneTimeFeeGroups = [];
 
     /**
+     * Optionen: kurze Schlüssel für optionale Beitragsrollen (Zusatzbeiträge), mit denen andere
+     * Programme (z. B. WordPress über WpUserSync) Zusatzbeiträge wählen, ohne Rollennamen zu kennen.
+     * Eine Option gilt für die genannten Mitgliedsarten; aus einer Gruppe ist je Jahr nur eine wählbar.
+     * @var array<string, array{role:string, types:string[], group:string}> Schlüssel => Option
+     */
+    private array $options = [];
+
+    /**
+     * Eintrittsrollen je Mitgliedsart: Beitragsrollen, die MembershipApi::changeWithOptions() im
+     * Eintrittsjahr (am 31.12. des Vorjahres kein Mitglied) zusätzlich setzt
+     * @var array<string, string[]> Kürzel => Rollennamen
+     */
+    private array $entryRoles = [];
+
+    /**
      * @param array<string, mixed> $config Inhalt von mitgliedsarten.php
      * @throws InvalidArgumentException bei ungültiger Konfiguration
      */
@@ -184,6 +199,9 @@ final class MembershipTypeConfig
             }
         }
 
+        $this->options = $this->optionMap($config['options'] ?? []);
+        $this->entryRoles = $this->entryRoleMap($config['entryRoles'] ?? []);
+
         $historyYears = $config['historyYears'] ?? 15;
         if (!is_int($historyYears) || $historyYears < 0) {
             throw new InvalidArgumentException('Konfiguration: „historyYears“ muss eine ganze Zahl ≥ 0 sein.');
@@ -203,6 +221,120 @@ final class MembershipTypeConfig
             throw new InvalidArgumentException('Konfiguration: „entryDateField“ muss der interne Name eines Profilfelds sein.');
         }
         $this->entryDateField = trim($entryDateField);
+    }
+
+    /**
+     * Prüft „options“: Schlüssel (Kleinbuchstaben, Ziffern, „_“) => ['role' => optionale Beitragsrolle,
+     * 'types' => Kürzel, 'group' => optionale Gruppe]. Die Rolle muss bei jeder genannten Mitgliedsart
+     * in „optionalFeeRoles“ stehen und darf je Mitgliedsart nur zu einer Option gehören.
+     *
+     * @return array<string, array{role:string, types:string[], group:string}>
+     * @throws InvalidArgumentException
+     */
+    private function optionMap(mixed $map): array
+    {
+        if (!is_array($map)) {
+            throw new InvalidArgumentException('Konfiguration: „options“ muss ein Array sein.');
+        }
+        $result = [];
+        $seen = [];
+        foreach ($map as $key => $option) {
+            $key = (string) $key;
+            if (preg_match('/^[a-z][a-z0-9_]*$/', $key) !== 1) {
+                throw new InvalidArgumentException('Konfiguration: Option „' . $key . '“ – Schlüssel nur aus Kleinbuchstaben, Ziffern und „_“, beginnend mit einem Buchstaben.');
+            }
+            if (!is_array($option)) {
+                throw new InvalidArgumentException('Konfiguration: Option „' . $key . '“ muss ein Array sein.');
+            }
+            $role = trim((string) ($option['role'] ?? ''));
+            if ($role === '') {
+                throw new InvalidArgumentException('Konfiguration: Option „' . $key . '“ hat keine Rolle („role“).');
+            }
+            $types = array_values(array_filter(
+                $this->typeKeyList($option['types'] ?? [], 'Option „' . $key . '“'),
+                static fn(string $type): bool => $type !== ''
+            ));
+            if ($types === []) {
+                throw new InvalidArgumentException('Konfiguration: Option „' . $key . '“ nennt keine Mitgliedsart („types“).');
+            }
+            $configured = null;
+            foreach ($types as $type) {
+                $match = self::findName($role, $this->types[$type]->optionalFeeRoles);
+                if ($match === null) {
+                    throw new InvalidArgumentException('Konfiguration: Option „' . $key . '“ – „' . $role . '“ ist keine optionale Beitragsrolle von „' . $type . '“.');
+                }
+                $configured = $match;
+                $seenKey = $type . '|' . mb_strtolower($match);
+                if (isset($seen[$seenKey])) {
+                    throw new InvalidArgumentException('Konfiguration: „' . $match . '“ gehört für „' . $type . '“ zu mehreren Optionen.');
+                }
+                $seen[$seenKey] = true;
+            }
+            $group = $option['group'] ?? '';
+            if (!is_string($group)) {
+                throw new InvalidArgumentException('Konfiguration: Option „' . $key . '“ – „group“ muss ein Text sein.');
+            }
+            $result[$key] = ['role' => (string) $configured, 'types' => $types, 'group' => trim($group)];
+        }
+
+        return $result;
+    }
+
+    /**
+     * Prüft „entryRoles“: Kürzel => Beitragsrollen, die beim Eintritt gesetzt werden. Erlaubt sind
+     * Eintrittsgebühren, Probezeit-Rollen sowie einmalige und optionale Beitragsrollen der Mitgliedsart.
+     *
+     * @return array<string, string[]> Kürzel => Rollennamen in konfigurierter Schreibweise
+     * @throws InvalidArgumentException
+     */
+    private function entryRoleMap(mixed $map): array
+    {
+        if (!is_array($map)) {
+            throw new InvalidArgumentException('Konfiguration: „entryRoles“ muss ein Array sein.');
+        }
+        $result = [];
+        foreach ($map as $key => $roles) {
+            $key = trim((string) $key);
+            $type = $this->types[$key] ?? null;
+            if ($type === null) {
+                throw new InvalidArgumentException('Konfiguration: „entryRoles“ nennt das unbekannte Kürzel „' . $key . '“.');
+            }
+            $allowed = array_merge(
+                $this->entryFeeRoles,
+                $this->probationRoles,
+                $type->optionalFeeRoles,
+                ...($type->oneTimeFeeGroups === [] ? [[]] : $type->oneTimeFeeGroups)
+            );
+            $names = [];
+            foreach (self::roleList($roles, '„entryRoles“ für „' . $key . '“') as $role) {
+                $match = self::findName($role, $allowed);
+                if ($match === null) {
+                    throw new InvalidArgumentException('Konfiguration: „entryRoles“ für „' . $key . '“ – „' . $role
+                        . '“ ist weder Eintrittsgebühr, Probezeit noch einmalige oder optionale Beitragsrolle dieser Mitgliedsart.');
+                }
+                $names[] = $match;
+            }
+            $result[$key] = $names;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Sucht einen Namen ohne Beachtung der Groß-/Kleinschreibung in einer Liste.
+     * @param string[] $candidates
+     * @return string|null Name in der Schreibweise der Liste oder null
+     */
+    private static function findName(string $name, array $candidates): ?string
+    {
+        $wanted = mb_strtolower(trim($name));
+        foreach ($candidates as $candidate) {
+            if (mb_strtolower($candidate) === $wanted) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -592,6 +724,82 @@ final class MembershipTypeConfig
     public function isTransitionAllowed(string $from, string $to): bool
     {
         return $from === $to || in_array($to, $this->getAllowedTargets($from), true);
+    }
+
+    /** @return array<string, array{role:string, types:string[], group:string}> Optionen („options“) */
+    public function getOptions(): array
+    {
+        return $this->options;
+    }
+
+    /** @return string[] Schlüssel der Optionen, die für die Mitgliedsart wählbar sind */
+    public function getOptionKeysForType(string $typeKey): array
+    {
+        return array_keys(array_filter(
+            $this->options,
+            static fn(array $option): bool => in_array($typeKey, $option['types'], true)
+        ));
+    }
+
+    /**
+     * Löst gewählte Optionen einer Mitgliedsart in Rollennamen auf.
+     *
+     * @param string[] $keys Schlüssel der Optionen (Groß-/Kleinschreibung egal, Doppelte werden ignoriert)
+     * @return string[] Rollennamen in konfigurierter Schreibweise
+     * @throws InvalidArgumentException bei unbekannter, für die Mitgliedsart nicht vorgesehener Option
+     *                                  oder zwei Optionen derselben Gruppe
+     */
+    public function getOptionRoles(string $typeKey, array $keys): array
+    {
+        $roles = [];
+        $groups = [];
+        foreach (array_unique(array_map(static fn($key): string => mb_strtolower(trim((string) $key)), $keys)) as $key) {
+            $option = $this->options[$key] ?? null;
+            if ($option === null) {
+                throw new InvalidArgumentException('Unbekannte Option „' . $key . '“.');
+            }
+            if (!in_array($typeKey, $option['types'], true)) {
+                throw new InvalidArgumentException('Option „' . $key . '“ ist für die Mitgliedsart „' . $typeKey . '“ nicht vorgesehen.');
+            }
+            if ($option['group'] !== '') {
+                if (isset($groups[$option['group']])) {
+                    throw new InvalidArgumentException('Optionen „' . $groups[$option['group']] . '“ und „' . $key . '“ schließen sich aus.');
+                }
+                $groups[$option['group']] = $key;
+            }
+            $roles[] = $option['role'];
+        }
+
+        return $roles;
+    }
+
+    /**
+     * Schlüssel der Optionen einer Mitgliedsart, deren Rollen in der Liste vorkommen (Umkehrung von
+     * getOptionRoles(), z. B. für den Stand eines Jahres).
+     *
+     * @param string[] $roleNames
+     * @return string[]
+     */
+    public function getOptionKeysForRoles(string $typeKey, array $roleNames): array
+    {
+        $lower = array_map(mb_strtolower(...), $roleNames);
+
+        return array_values(array_filter(
+            $this->getOptionKeysForType($typeKey),
+            fn(string $key): bool => in_array(mb_strtolower($this->options[$key]['role']), $lower, true)
+        ));
+    }
+
+    /** @return string[] Rollennamen aller Optionen, ohne Doppelte */
+    public function getOptionRoleNames(): array
+    {
+        return array_values(array_unique(array_column($this->options, 'role')));
+    }
+
+    /** @return string[] Eintrittsrollen der Mitgliedsart („entryRoles“), leer wenn keine konfiguriert sind */
+    public function getEntryRoles(string $typeKey): array
+    {
+        return $this->entryRoles[$typeKey] ?? [];
     }
 
     /** @return string[] Kürzel, deren Wechsel zu einer anderen Mitgliedsart als Vereinsbeitritt gilt ('' = Eintritt) */

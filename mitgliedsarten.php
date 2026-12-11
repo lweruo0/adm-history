@@ -107,6 +107,33 @@ return [
     // Folgejahres und läuft beim Wechsel der Mitgliedsart weiter.
     'probationRoles' => ['Probezeit'],
 
+    // Optionen für andere Programme (z. B. den Mitgliedsantrag in WordPress über WpUserSync,
+    // MembershipApi::changeWithOptions()): kurzer Schlüssel => optionale Beitragsrolle und die
+    // Mitgliedsarten, für die sie wählbar ist. Die Rolle muss dort in „optionalFeeRoles“ stehen.
+    // Optionen mit gleicher „group“ schließen sich aus (je Jahr nur eine). Schlüssel: Kleinbuchstaben,
+    // Ziffern und „_“. Leer oder weggelassen: keine Optionen.
+    'options' => [
+        'boot'         => ['role' => 'Bootsbeitrag', 'types' => ['A']],
+        'zweite_angel' => ['role' => '2.Angel', 'types' => ['J']],
+        'foerder_12'   => ['role' => 'Förderbeitrag 12€', 'types' => ['F'], 'group' => 'foerder'],
+        'foerder_20'   => ['role' => 'Förderbeitrag 20€', 'types' => ['F'], 'group' => 'foerder'],
+        'foerder_25'   => ['role' => 'Förderbeitrag 25€', 'types' => ['F'], 'group' => 'foerder'],
+        'foerder_50'   => ['role' => 'Förderbeitrag 50€', 'types' => ['F'], 'group' => 'foerder'],
+        'foerder_100'  => ['role' => 'Förderbeitrag 100€', 'types' => ['F'], 'group' => 'foerder'],
+    ],
+
+    // Eintrittsrollen je Mitgliedsart: setzt MembershipApi::changeWithOptions() zusätzlich, wenn das
+    // Jahr das Eintrittsjahr ist (am 31.12. des Vorjahres kein Mitglied; schließt die neue Mitgliedschaft
+    // direkt an eine endende an, ist es kein Eintritt). Erlaubt sind Eintrittsgebühren, Probezeit sowie
+    // einmalige und optionale Beitragsrollen der Mitgliedsart; ihr Ende ergibt sich wie beim Schnellwechsel.
+    // Leer oder weggelassen: beim Eintritt werden keine Beitragsrollen gesetzt.
+    'entryRoles' => [
+        'A' => ['Bearbeitungsgebühr', 'Erstbesatz', 'Probezeit'],
+        'J' => ['Bearbeitungsgebühr', 'Erstbesatz unbezahlt'],
+        'P' => ['Bearbeitungsgebühr', 'Erstbesatz unbezahlt', 'Probezeit'],
+        'F' => ['Erstbesatz unbezahlt'],
+    ],
+
     // Kacheln auf der Admidio-Übersichtsseite (overview.php, Einbindung siehe README): je Zeile die
     // Anzahl der Personen, die am 1. Januar und am 31. Dezember des Vorjahres, des aktuellen Jahres
     // und des Folgejahres in der Rolle waren. Eintrag: Rollenname (Beschriftung = Rollenname) oder
