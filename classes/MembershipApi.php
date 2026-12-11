@@ -43,7 +43,7 @@ final class MembershipApi
      * Setzt die Mitgliedsart einer Person ab dem 1. Januar des Jahres (nur aktuelles Jahr oder
      * Folgejahr, wie beim Wechsel über die Oberfläche) und sorgt danach dafür, dass genau die
      * genannten optionalen Beitragsrollen für das Jahr gelten: fehlende werden ergänzt, nicht
-     * genannte entfernt. Ohne Mitgliedsart (art = '') darf $fee nur leer sein.
+     * genannte entfernt (außer einer Probezeit, die schon in einem früheren Jahr begonnen hat). Ohne Mitgliedsart (art = '') darf $fee nur leer sein.
      *
      * @param string   $userUuid Person, UUID
      * @param int      $year     Jahr, ab dessen 1. Januar die Änderung gilt (aktuelles Jahr oder Folgejahr)
@@ -90,7 +90,7 @@ final class MembershipApi
     /**
      * Vergleicht die aktuell geltenden optionalen Beitragsrollen des Jahres mit den gewünschten und
      * liefert je Unterschied eine Funktion, die removeFee()/addFee() mit dem jeweils neu geladenen
-     * Benutzer aufruft.
+     * Benutzer aufruft. Eine Probezeit, die in einem früheren Jahr begonnen hat, wird nicht entfernt.
      *
      * @param array<string, mixed> $user    Person aus HistoryLoader::loadUser() (vor der Änderung)
      * @param string[]             $desired bereits aufgelöste, konfigurierte Beitragsrollennamen
@@ -102,9 +102,19 @@ final class MembershipApi
         $desiredLower = array_map(mb_strtolower(...), $desired);
         $currentLower = array_map(mb_strtolower(...), $current);
 
+        // Probezeit aus einem früheren Jahr (Eintrittsjahr) läuft bis zu ihrem Ende weiter, auch wenn
+        // sie nicht genannt ist; entfernen lässt sie sich nur im Jahr ihres Beginns
+        $carried = [];
+        $probation = array_map(mb_strtolower(...), $this->config->getProbationRoles());
+        foreach ($user['feePeriods'] as $period) {
+            if (in_array(mb_strtolower($period['role']), $probation, true) && $period['begin'] < $year . '-01-01' && $period['end'] >= $year . '-01-01') {
+                $carried[] = mb_strtolower($period['role']);
+            }
+        }
+
         $steps = [];
         foreach ($current as $roleName) {
-            if (!in_array(mb_strtolower($roleName), $desiredLower, true)) {
+            if (!in_array(mb_strtolower($roleName), $desiredLower, true) && !in_array(mb_strtolower($roleName), $carried, true)) {
                 $steps[] = fn(array $user): int => $this->changer->removeFee($user, $year, $roleName);
             }
         }

@@ -6,8 +6,8 @@ use InvalidArgumentException;
 /**
  * Liest und prüft die Konfiguration der Mitgliedsarten (mitgliedsarten.php).
  *
- * Liefert die Mitgliedsarten in konfigurierter Reihenfolge (mit ihren Pflicht- und optionalen
- * Beitragsrollen), die gemeinsamen Rollen, die erlaubten Wechsel und die Standardanzahl der
+ * Liefert die Mitgliedsarten in konfigurierter Reihenfolge (mit ihren Pflicht-, optionalen und
+ * einmaligen Beitragsrollen), die Eintrittsgebühren, die Probezeit-Rollen, die gemeinsamen Rollen, die erlaubten Wechsel und die Standardanzahl der
  * angezeigten Jahre. Die Konfiguration wird beim Laden vollständig geprüft,
  * damit Tippfehler sofort als Fehlermeldung erscheinen und nicht als leere Spalten.
  */
@@ -59,6 +59,22 @@ final class MembershipTypeConfig
      * @var string[]
      */
     private array $entryFeeRoles = [];
+
+    /**
+     * Beitragsrollen, die beim Vereinseintritt für zwei Jahre gelten (z. B. Probezeit): im
+     * Schnellwechsel bei jeder Mitgliedsart angeboten, aber nur im Eintrittsjahr; sie enden am
+     * 31. Dezember des Folgejahres
+     * @var string[]
+     */
+    private array $probationRoles = [];
+
+    /**
+     * Einmalige Beitragsrollen je Mitgliedsart (z. B. Erstbesatz): je Mitgliedschaft seit dem
+     * letzten Vereinseintritt nur einmal setzbar, gelten ein Jahr (bis 31. Dezember). Jede Gruppe
+     * ist exklusiv: aus einer Gruppe darf während der Mitgliedschaft nur eine Rolle gesetzt werden.
+     * @var array<string, array<int, string[]>> Kürzel => Gruppen von Rollennamen
+     */
+    private array $oneTimeFeeGroups = [];
 
     /**
      * @param array<string, mixed> $config Inhalt von mitgliedsarten.php
@@ -122,19 +138,49 @@ final class MembershipTypeConfig
             if ($both !== []) {
                 throw new InvalidArgumentException('Konfiguration: Beitragsrolle „' . reset($both) . '“ ist für „' . $key . '“ zugleich Pflicht und optional.');
             }
-            $this->types[$key] = new MembershipType($key, $data['name'], $data['color'], $data['roles'], $mandatory[$key] ?? [], $optional[$key] ?? []);
+        }
+
+        // Einmalige Beitragsrollen je Mitgliedsart (Gruppen); sie dürfen keine Pflicht- oder
+        // optionale Beitragsrolle sein, auch nicht bei einer anderen Mitgliedsart
+        $this->oneTimeFeeGroups = self::feeGroupMap($config['oneTimeFeeRoles'] ?? [], '„oneTimeFeeRoles“', array_keys($typeData), $seenRoles);
+        $otherFeeRoles = array_map(mb_strtolower(...), array_merge(...array_values($mandatory), ...array_values($optional)));
+        foreach ($this->getOneTimeFeeRoleNames() as $role) {
+            if (in_array(mb_strtolower($role), $otherFeeRoles, true)) {
+                throw new InvalidArgumentException('Konfiguration: einmalige Beitragsrolle „' . $role . '“ steht zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“.');
+            }
+        }
+        foreach ($typeData as $key => $data) {
+            $this->types[$key] = new MembershipType(
+                $key,
+                $data['name'],
+                $data['color'],
+                $data['roles'],
+                $mandatory[$key] ?? [],
+                $optional[$key] ?? [],
+                $this->oneTimeFeeGroups[$key] ?? [],
+            );
         }
 
         // Eintrittsgebühren gelten für alle Mitgliedsarten; sie dürfen nicht zugleich Rolle einer
         // Mitgliedsart, gemeinsame Rolle oder Pflicht- bzw. optionale Beitragsrolle sein
         $this->entryFeeRoles = self::roleList($config['entryFeeRoles'] ?? [], '„entryFeeRoles“');
-        $otherFeeRoles = array_map(mb_strtolower(...), array_merge(...array_values($mandatory), ...array_values($optional)));
+        $this->probationRoles = self::roleList($config['probationRoles'] ?? [], '„probationRoles“');
+        $otherFeeRoles = array_merge($otherFeeRoles, array_map(mb_strtolower(...), $this->getOneTimeFeeRoleNames()));
         foreach ($this->entryFeeRoles as $role) {
             if (isset($seenRoles[mb_strtolower($role)])) {
                 throw new InvalidArgumentException('Konfiguration: Eintrittsgebühr „' . $role . '“ ist zugleich Rolle einer Mitgliedsart oder gemeinsame Rolle.');
             }
             if (in_array(mb_strtolower($role), $otherFeeRoles, true)) {
-                throw new InvalidArgumentException('Konfiguration: Eintrittsgebühr „' . $role . '“ steht zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“.');
+                throw new InvalidArgumentException('Konfiguration: Eintrittsgebühr „' . $role . '“ steht zugleich in „mandatoryFeeRoles“, „optionalFeeRoles“ oder „oneTimeFeeRoles“.');
+            }
+        }
+        $otherFeeRoles = array_merge($otherFeeRoles, array_map(mb_strtolower(...), $this->entryFeeRoles));
+        foreach ($this->probationRoles as $role) {
+            if (isset($seenRoles[mb_strtolower($role)])) {
+                throw new InvalidArgumentException('Konfiguration: Probezeit-Rolle „' . $role . '“ ist zugleich Rolle einer Mitgliedsart oder gemeinsame Rolle.');
+            }
+            if (in_array(mb_strtolower($role), $otherFeeRoles, true)) {
+                throw new InvalidArgumentException('Konfiguration: Probezeit-Rolle „' . $role . '“ steht zugleich in einer anderen Liste von Beitragsrollen.');
             }
         }
 
@@ -392,7 +438,8 @@ final class MembershipTypeConfig
     }
 
     /**
-     * @return string[] Alle Beitragsrollen (Pflicht, optional und Eintrittsgebühren) aller Mitgliedsarten, ohne Doppelte
+     * @return string[] Alle Beitragsrollen (Pflicht, optional, einmalig, Eintrittsgebühren und Probezeit) aller
+     *                  Mitgliedsarten, ohne Doppelte
      */
     public function getAllFeeRoleNames(): array
     {
@@ -401,12 +448,12 @@ final class MembershipTypeConfig
             $names = array_merge($names, $type->mandatoryFeeRoles, $type->optionalFeeRoles);
         }
 
-        return array_values(array_unique(array_merge($names, $this->entryFeeRoles)));
+        return array_values(array_unique(array_merge($names, $this->getOptionalFeeRoleNames())));
     }
 
     /**
      * @return string[] Alle optionalen Beitragsrollen (Zusatzbeiträge) aller Mitgliedsarten einschließlich
-     *                  der Eintrittsgebühren, ohne Doppelte
+     *                  der einmaligen Beitragsrollen, der Eintrittsgebühren und der Probezeit, ohne Doppelte
      */
     public function getOptionalFeeRoleNames(): array
     {
@@ -415,7 +462,48 @@ final class MembershipTypeConfig
             $names = array_merge($names, $type->optionalFeeRoles);
         }
 
-        return array_values(array_unique(array_merge($names, $this->entryFeeRoles)));
+        return array_values(array_unique(array_merge($names, $this->getOneTimeFeeRoleNames(), $this->entryFeeRoles, $this->probationRoles)));
+    }
+
+    /** @return string[] Alle einmaligen Beitragsrollen aller Mitgliedsarten („oneTimeFeeRoles“), ohne Doppelte */
+    public function getOneTimeFeeRoleNames(): array
+    {
+        $names = [];
+        foreach ($this->oneTimeFeeGroups as $groups) {
+            foreach ($groups as $group) {
+                $names = array_merge($names, $group);
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /**
+     * Exklusive Gruppe einer einmaligen Beitragsrolle: alle Rollen, von denen während einer
+     * Mitgliedschaft nur eine gesetzt sein darf (bei einer einzelnen Rolle nur sie selbst).
+     * Steht die Rolle bei mehreren Mitgliedsarten, zählen die Gruppen zusammen.
+     *
+     * @return string[] Rollennamen; leer, wenn die Rolle keine einmalige Beitragsrolle ist
+     */
+    public function getOneTimeFeeGroup(string $roleName): array
+    {
+        $wanted = mb_strtolower($roleName);
+        $names = [];
+        foreach ($this->oneTimeFeeGroups as $groups) {
+            foreach ($groups as $group) {
+                if (in_array($wanted, array_map(mb_strtolower(...), $group), true)) {
+                    $names = array_merge($names, $group);
+                }
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /** @return string[] Probezeit-Rollen: nur im Eintrittsjahr setzbar, gelten bis 31.12. des Folgejahres */
+    public function getProbationRoles(): array
+    {
+        return $this->probationRoles;
     }
 
     /** @return string[] Eintrittsgebühren: Zusatzbeiträge aller Mitgliedsarten, die nur im Eintrittsjahr angeboten werden */
@@ -587,6 +675,57 @@ final class MembershipTypeConfig
                 }
             }
             $result[$key] = $roles;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Prüft eine Zuordnung Kürzel => Liste von Beitragsrollen, in der ein Eintrag eine Rolle oder eine
+     * Liste von Rollen (exklusive Gruppe) ist. Eine Rolle darf je Mitgliedsart nur in einer Gruppe stehen.
+     *
+     * @param string[]              $typeKeys      bekannte Kürzel
+     * @param array<string, string> $reservedRoles Rollen (kleingeschrieben), die keine Beitragsrollen sein dürfen
+     * @return array<string, array<int, string[]>> Kürzel => Gruppen von Rollennamen
+     * @throws InvalidArgumentException
+     */
+    private static function feeGroupMap(mixed $map, string $context, array $typeKeys, array $reservedRoles): array
+    {
+        if (!is_array($map)) {
+            throw new InvalidArgumentException('Konfiguration: ' . $context . ' muss ein Array sein.');
+        }
+        $result = [];
+        foreach ($map as $key => $entries) {
+            $key = trim((string) $key);
+            if (!in_array($key, $typeKeys, true)) {
+                throw new InvalidArgumentException('Konfiguration: ' . $context . ' nennt das unbekannte Kürzel „' . $key . '“.');
+            }
+            if (is_string($entries)) {
+                $entries = [$entries];
+            }
+            if (!is_array($entries)) {
+                throw new InvalidArgumentException('Konfiguration: ' . $context . ' für „' . $key . '“ muss ein Array sein.');
+            }
+            $groups = [];
+            $seen = [];
+            foreach ($entries as $entry) {
+                $group = self::roleList($entry, $context . ' für „' . $key . '“');
+                if ($group === []) {
+                    throw new InvalidArgumentException('Konfiguration: ' . $context . ' für „' . $key . '“ enthält eine leere Gruppe.');
+                }
+                foreach ($group as $role) {
+                    $lower = mb_strtolower($role);
+                    if (isset($reservedRoles[$lower])) {
+                        throw new InvalidArgumentException('Konfiguration: Beitragsrolle „' . $role . '“ ist zugleich Rolle einer Mitgliedsart oder gemeinsame Rolle.');
+                    }
+                    if (isset($seen[$lower])) {
+                        throw new InvalidArgumentException('Konfiguration: ' . $context . ' für „' . $key . '“ nennt „' . $role . '“ mehrfach.');
+                    }
+                    $seen[$lower] = true;
+                }
+                $groups[] = $group;
+            }
+            $result[$key] = $groups;
         }
 
         return $result;

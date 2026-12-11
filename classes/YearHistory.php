@@ -175,6 +175,66 @@ final class YearHistory
         return $begin !== null && $begin <= $date && $end >= $date ? $begin : null;
     }
 
+    /**
+     * Beginn der Mitgliedschaft seit dem letzten Vereinseintritt, die den Stichtag einschließt: der
+     * späteste Beginn einer Mitgliedschaft in einer gemeinsamen Rolle, die am Stichtag läuft (ein
+     * Vereinsbeitritt, z. B. aus der Jugend, beginnt die gemeinsamen Rollen neu). Ohne laufende
+     * gemeinsame Rolle zählt die ununterbrochene Mitgliedschaft in den Mitgliedsarten.
+     *
+     * @param array<int, array{type:string, begin:string, end:string}> $periods       Zeiträume je Mitgliedsart
+     * @param array<int, array{begin:string, end:string}>              $commonPeriods Zeiträume in den gemeinsamen Rollen
+     * @param string                                                   $date          Stichtag (Y-m-d)
+     * @return string|null Beginn (Y-m-d) oder null, wenn die Person am Stichtag kein Mitglied ist
+     */
+    public function membershipSince(array $periods, array $commonPeriods, string $date): ?string
+    {
+        $since = null;
+        foreach ($commonPeriods as $period) {
+            if ($period['begin'] <= $date && $period['end'] >= $date && ($since === null || $period['begin'] > $since)) {
+                $since = $period['begin'];
+            }
+        }
+
+        return $since ?? $this->continuousSince($periods, $date);
+    }
+
+    /**
+     * Einmalige Beitragsrollen („oneTimeFeeRoles“), die im Jahr nicht (mehr) gesetzt werden können:
+     * eine Rolle ihrer exklusiven Gruppe war während der Mitgliedschaft seit dem letzten
+     * Vereinseintritt schon gesetzt. Eine im Jahr selbst gesetzte Rolle bleibt frei (sie kann
+     * wieder entfernt werden), sperrt aber die übrigen Rollen ihrer Gruppe.
+     *
+     * @param array<int, array{type:string, begin:string, end:string}> $periods       Zeiträume je Mitgliedsart
+     * @param array<int, array{begin:string, end:string}>              $commonPeriods Zeiträume in den gemeinsamen Rollen
+     * @param array<int, array{role:string, begin:string, end:string}> $feePeriods    Zeiträume in den Beitragsrollen
+     * @return string[] gesperrte Rollennamen in konfigurierter Schreibweise
+     */
+    public function blockedOneTimeFees(array $periods, array $commonPeriods, array $feePeriods, int $year): array
+    {
+        $yearStart = $year . '-01-01';
+        $yearEnd = $year . '-12-31';
+        // vor dem Eintritt (Person am Jahresende noch kein Mitglied) zählt nur das Jahr selbst
+        $since = $this->membershipSince($periods, $commonPeriods, $yearEnd) ?? $yearStart;
+
+        $blocked = [];
+        foreach ($this->config->getOneTimeFeeRoleNames() as $roleName) {
+            $group = array_map(mb_strtolower(...), $this->config->getOneTimeFeeGroup($roleName));
+            foreach ($feePeriods as $period) {
+                if ($period['end'] < $since || !in_array(mb_strtolower($period['role']), $group, true)) {
+                    continue;
+                }
+                $sameRoleThisYear = mb_strtolower($period['role']) === mb_strtolower($roleName)
+                    && $period['begin'] <= $yearEnd && $period['end'] >= $yearStart;
+                if (!$sameRoleThisYear) {
+                    $blocked[] = $roleName;
+                    break;
+                }
+            }
+        }
+
+        return $blocked;
+    }
+
     /** Folgetag eines Datums (Y-m-d); das offene Ende 9999-12-31 bleibt unverändert. */
     private static function nextDay(string $date): string
     {
@@ -236,13 +296,14 @@ final class YearHistory
 
     /**
      * Zustand eines änderbaren Jahres wie yearState(), ergänzt um die optionalen Beitragsrollen
-     * (Zusatzbeiträge) des Jahres, ob die Person am 31.12. des Vorjahres Mitglied war und ob das
-     * Jahr ihr Eintrittsjahr ist (isEntryYear()); Grundlage der Buttons im Schnellwechsel.
+     * (Zusatzbeiträge) des Jahres, ob die Person am 31.12. des Vorjahres Mitglied war, ob das
+     * Jahr ihr Eintrittsjahr ist (isEntryYear()) und welche einmaligen Beitragsrollen gesperrt sind
+     * (blockedOneTimeFees()); Grundlage der Buttons im Schnellwechsel.
      *
      * @param array<int, array{type:string, begin:string, end:string}> $periods
      * @param array<int, array{begin:string, end:string}>              $commonPeriods Zeiträume in den gemeinsamen Rollen
      * @param array<int, array{role:string, begin:string, end:string}> $feePeriods    Zeiträume in den Beitragsrollen
-     * @return array{value:string, others:string[], unknown:bool, fees:string[], memberBefore:bool, entry:bool}
+     * @return array{value:string, others:string[], unknown:bool, fees:string[], memberBefore:bool, entry:bool, blocked:string[]}
      */
     public function yearStateWithFees(array $periods, array $commonPeriods, array $feePeriods, int $year): array
     {
@@ -251,14 +312,15 @@ final class YearHistory
             'fees'         => $this->rolesInYear($feePeriods, $year),
             'memberBefore' => $this->isMemberAtDate($periods, $commonPeriods, ($year - 1) . '-12-31'),
             'entry'        => $this->isEntryYear($periods, $commonPeriods, $year),
+            'blocked'      => $this->blockedOneTimeFees($periods, $commonPeriods, $feePeriods, $year),
         ];
     }
 
     /**
      * Ist das Jahr das Eintrittsjahr der Person, d. h. hat sie am 31.12. des Jahres eine
      * Mitgliedsart und war am 31.12. des Vorjahres kein Mitglied (weder in einer Mitgliedsart
-     * noch in einer gemeinsamen Rolle)? Nur dann werden die Eintrittsgebühren („entryFeeRoles“)
-     * angeboten. Ein Wiedereintritt nach einer Lücke gilt ebenfalls als Eintritt.
+     * noch in einer gemeinsamen Rolle)? Nur dann werden die Eintrittsgebühren („entryFeeRoles“) und
+     * die Probezeit-Rollen („probationRoles“) angeboten. Ein Wiedereintritt nach einer Lücke gilt ebenfalls als Eintritt.
      *
      * @param array<int, array{type:string, begin:string, end:string}> $periods       Zeiträume je Mitgliedsart
      * @param array<int, array{begin:string, end:string}>              $commonPeriods Zeiträume in den gemeinsamen Rollen

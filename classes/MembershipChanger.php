@@ -64,16 +64,23 @@ final class MembershipChanger
             $targetRoleIds = [];
         } else {
             // Rollen der neuen Mitgliedsart, gemeinsame Rollen und Pflicht-Beitragsrollen beginnen;
-            // optionale Beitragsrollen der neuen Mitgliedsart und Eintrittsgebühren bleiben, wie sie sind;
-            // alle übrigen Mitgliedsart- und Beitragsrollen enden
+            // optionale Beitragsrollen der neuen Mitgliedsart, einmalige Beitragsrollen (aller
+            // Mitgliedsarten), Eintrittsgebühren und Probezeit bleiben, wie sie sind (sie haben ein
+            // festes Ende); alle übrigen Mitgliedsart- und Beitragsrollen enden
             $targetRoleIds = $this->loader->getRoleIds(array_merge($newType->roleNames, $this->config->getCommonRoles(), $newType->mandatoryFeeRoles));
             // einmalige Beitragsrollen werden nicht ins Wechseljahr übernommen, sie enden am Vortag
             $keepRoleIds = array_merge(
                 $targetRoleIds,
                 array_diff(
-                    $this->loader->getRoleIds(array_merge($newType->optionalFeeRoles, $this->config->getEntryFeeRoles())),
+                    $this->loader->getRoleIds(array_merge(
+                        $newType->optionalFeeRoles,
+                        $this->config->getOneTimeFeeRoleNames(),
+                        $this->config->getEntryFeeRoles()
+                    )),
                     $this->loader->getOneTimeFeeRoleIds()
-                )
+                ),
+                // die Probezeit läuft über das Wechseljahr hinaus bis zu ihrem Ende weiter
+                $this->loader->getRoleIds($this->config->getProbationRoles())
             );
             $stopRoleIds = array_values(array_diff(
                 array_merge($this->loader->getTypeRoleIds(), $this->loader->getFeeRoleIds()),
@@ -95,9 +102,12 @@ final class MembershipChanger
     /**
      * Fügt einer Person ab dem 1. Januar des Jahres einen Zusatzbeitrag (optionale Beitragsrolle)
      * hinzu. Erlaubt sind nur optionale Beitragsrollen der Mitgliedsart, die die Person am 31.12.
-     * des Jahres hat, und die Eintrittsgebühren („entryFeeRoles“), wenn das Jahr ihr Eintrittsjahr
-     * ist. Einmalige Beitragsrollen enden am 31. Dezember desselben Jahres, alle anderen
-     * laufen offen weiter.
+     * des Jahres hat, deren einmalige Beitragsrollen („oneTimeFeeRoles“), wenn aus ihrer Gruppe
+     * seit dem letzten Vereinseintritt noch keine gesetzt war, sowie die Eintrittsgebühren
+     * („entryFeeRoles“) und Probezeit-Rollen („probationRoles“), wenn das Jahr ihr Eintrittsjahr ist.
+     * Einmalige Beitragsrollen und Rollen mit Beitragszeitraum „einmalig“ enden am 31. Dezember
+     * desselben Jahres, Probezeit-Rollen am 31. Dezember des Folgejahres, alle anderen laufen offen
+     * weiter.
      *
      * @param array<string, mixed> $user     Person aus HistoryLoader::loadUser()
      * @param int                  $year     Jahr, ab dessen 1. Januar der Beitrag gilt
@@ -114,9 +124,25 @@ final class MembershipChanger
         if ($currentType === null) {
             throw new RuntimeException('Ohne Mitgliedsart im Jahr ' . $year . ' kann kein Zusatzbeitrag hinzugefügt werden.');
         }
+        $maxEnd = null;
         $configuredName = $this->matchRoleName($roleName, $currentType->optionalFeeRoles);
         if ($configuredName === null) {
+            $configuredName = $this->matchRoleName($roleName, array_merge(...$currentType->oneTimeFeeGroups));
+            if ($configuredName !== null) {
+                $blocked = $this->history->blockedOneTimeFees($user['periods'], $user['commonPeriods'], $user['feePeriods'], $year);
+                if (in_array($configuredName, $blocked, true)) {
+                    throw new RuntimeException('„' . $configuredName . '“ ist je Mitgliedschaft nur einmal möglich; aus „'
+                        . implode('“, „', $this->config->getOneTimeFeeGroup($configuredName)) . '“ war schon eine Rolle gesetzt.');
+                }
+                $maxEnd = sprintf('%04d-12-31', $year);
+            }
+        }
+        if ($configuredName === null) {
             $configuredName = $this->matchRoleName($roleName, $this->config->getEntryFeeRoles());
+            if ($configuredName === null) {
+                $configuredName = $this->matchRoleName($roleName, $this->config->getProbationRoles());
+                $maxEnd = $configuredName === null ? null : sprintf('%04d-12-31', $year + 1);
+            }
             if ($configuredName !== null && !$this->history->isEntryYear($user['periods'], $user['commonPeriods'], $year)) {
                 throw new RuntimeException('„' . $configuredName . '“ ist nur im Eintrittsjahr möglich; ' . $year . ' ist nicht das Eintrittsjahr.');
             }
@@ -126,7 +152,9 @@ final class MembershipChanger
         }
 
         $role = $this->feeRole($configuredName);
-        $maxEnd = $role->isOneTimeFee() ? sprintf('%04d-12-31', $year) : null;
+        if ($maxEnd === null && $role->isOneTimeFee()) {
+            $maxEnd = sprintf('%04d-12-31', $year);
+        }
 
         $operations = $this->planner->plan($user['memberships'], [], [$role->id], $effectiveDate, $maxEnd);
 

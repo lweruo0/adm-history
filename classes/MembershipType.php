@@ -11,7 +11,8 @@ namespace AdmHistory;
  *
  * Dazu kommen Beitragsrollen: Pflicht-Beitragsrollen werden beim Wechsel zu dieser Mitgliedsart
  * mit begonnen, optionale Beitragsrollen (Zusatzbeiträge) bleiben bestehen, wenn sie zur neuen
- * Mitgliedsart gehören, und werden sonst beendet.
+ * Mitgliedsart gehören, und werden sonst beendet. Einmalige Beitragsrollen (in exklusiven Gruppen)
+ * sind je Mitgliedschaft nur einmal setzbar und gelten ein Jahr.
  */
 final class MembershipType
 {
@@ -22,6 +23,8 @@ final class MembershipType
      * @param string[] $roleNames         Namen der zugehörigen Admidio-Rollen (mindestens eine)
      * @param string[] $mandatoryFeeRoles Beitragsrollen, die jedes Mitglied dieser Mitgliedsart hat
      * @param string[] $optionalFeeRoles  Beitragsrollen, die Mitglieder dieser Mitgliedsart zusätzlich haben können
+     * @param array<int, string[]> $oneTimeFeeGroups Einmalige Beitragsrollen in Gruppen; aus einer Gruppe ist während
+     *                                               einer Mitgliedschaft nur eine Rolle setzbar
      */
     public function __construct(
         public readonly string $key,
@@ -30,6 +33,7 @@ final class MembershipType
         public readonly array $roleNames,
         public readonly array $mandatoryFeeRoles = [],
         public readonly array $optionalFeeRoles = [],
+        public readonly array $oneTimeFeeGroups = [],
     ) {
     }
 

@@ -15,7 +15,8 @@
  *   - die Pflicht-Beitragsrollen (mandatoryFeeRoles) der neuen Mitgliedsart werden begonnen,
  *     optionale Beitragsrollen (optionalFeeRoles) der neuen Mitgliedsart bleiben, alle übrigen
  *     Beitragsrollen werden beendet,
- *   - Eintrittsgebühren (entryFeeRoles) bleiben bestehen,
+ *   - einmalige Beitragsrollen (oneTimeFeeRoles), Eintrittsgebühren (entryFeeRoles) und
+ *     Probezeit (probationRoles) bleiben bestehen,
  *   - gilt der Wechsel als Vereinsbeitritt (entryFromTypes, z. B. aus der Jugend), beginnen die
  *     gemeinsamen Rollen neu am Stichtag und das Beitrittsdatum (Profilfeld entryDateField) wird
  *     auf den Stichtag gesetzt.
@@ -87,12 +88,12 @@ return [
         'P' => ['Erstbesatz unbezahlt'],
     ],
 
-    // Einmalige einjährige Beitragsrollen (Zusatzbeiträge) je Mitgliedsart
-    'optionalFeeRoles_onejear' => [
-        'A' => [['Erstbesatz', 'Erstbesatz 1JJ', 'Erstbesatz 2JJ', 'Erstbesatz 3JJ', 'Erstbesatz 4JJ', 'Erstbesatz 5JJ'], 'Bearbeitungsgebühr'],
-        'F' => [],
-        'J' => [],
-        'P' => [],
+    // Einmalige Beitragsrollen je Mitgliedsart: je Mitgliedschaft seit dem letzten Vereinseintritt nur
+    // einmal setzbar, gelten vom 1. Januar bis 31. Dezember des Jahres. Ein Eintrag ist eine Rolle oder
+    // eine Liste von Rollen (exklusive Gruppe: aus ihr darf nur eine Rolle jemals gesetzt sein).
+    // Beim Wechsel der Mitgliedsart bleiben sie bestehen. Mitgliedsarten ohne solche Rollen können fehlen.
+    'oneTimeFeeRoles' => [
+        'A' => [['Erstbesatz', 'Erstbesatz 1JJ', 'Erstbesatz 2JJ', 'Erstbesatz 3JJ', 'Erstbesatz 4JJ', 'Erstbesatz 5JJ']],
     ],
 
     // Eintrittsgebühren: Beitragsrollen, die beim Vereinseintritt fällig werden, unabhängig von der
@@ -101,7 +102,10 @@ return [
     // Beim Wechsel der Mitgliedsart bleiben sie bestehen (einmalige wie bei „optionalFeeRoles“).
     // Sie dürfen nicht zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“ stehen.
     'entryFeeRoles' => ['Bearbeitungsgebühr'],
-    'entryFeeRoles_twojears' => ['Probezeit'],
+
+    // Probezeit: wie Eintrittsgebühren nur im Eintrittsjahr angeboten, gilt aber bis 31. Dezember des
+    // Folgejahres und läuft beim Wechsel der Mitgliedsart weiter.
+    'probationRoles' => ['Probezeit'],
 
     // Kacheln auf der Admidio-Übersichtsseite (overview.php, Einbindung siehe README): je Zeile die
     // Anzahl der Personen, die am 1. Januar und am 31. Dezember des Vorjahres, des aktuellen Jahres

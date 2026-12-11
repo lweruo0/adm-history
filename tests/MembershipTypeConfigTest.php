@@ -162,6 +162,37 @@ final class MembershipTypeConfigTest extends TestCase
         self::assertSame(['Erstbesatz'], $aktiv->optionalFeeRoles);
     }
 
+    public function testOneTimeFeeGroupsAndProbationRoles(): void
+    {
+        $config = new MembershipTypeConfig(array_merge(self::validConfig(), [
+            'mandatoryFeeRoles' => ['A' => 'Aktivbeitrag'],
+            'oneTimeFeeRoles'   => ['A' => [['Erstbesatz', 'Erstbesatz 1JJ'], 'Schlüssel'], 'J' => 'Schlüssel'],
+            'entryFeeRoles'     => 'Bearbeitungsgebühr',
+            'probationRoles'    => ['Probezeit'],
+        ]));
+
+        $aktiv = $config->getType('A');
+        $jugend = $config->getType('J');
+        self::assertNotNull($aktiv);
+        self::assertNotNull($jugend);
+        self::assertSame([['Erstbesatz', 'Erstbesatz 1JJ'], ['Schlüssel']], $aktiv->oneTimeFeeGroups);
+        self::assertSame([['Schlüssel']], $jugend->oneTimeFeeGroups);
+        self::assertSame([], $aktiv->optionalFeeRoles);
+        self::assertSame(['Erstbesatz', 'Erstbesatz 1JJ', 'Schlüssel'], $config->getOneTimeFeeRoleNames());
+        self::assertSame(['Erstbesatz', 'Erstbesatz 1JJ'], $config->getOneTimeFeeGroup('erstbesatz 1jj'));
+        self::assertSame(['Schlüssel'], $config->getOneTimeFeeGroup('Schlüssel'));
+        self::assertSame([], $config->getOneTimeFeeGroup('Aktivbeitrag'));
+        self::assertSame(['Probezeit'], $config->getProbationRoles());
+        self::assertSame(
+            ['Erstbesatz', 'Erstbesatz 1JJ', 'Schlüssel', 'Bearbeitungsgebühr', 'Probezeit'],
+            $config->getOptionalFeeRoleNames()
+        );
+        self::assertSame(
+            ['Aktivbeitrag', 'Erstbesatz', 'Erstbesatz 1JJ', 'Schlüssel', 'Bearbeitungsgebühr', 'Probezeit'],
+            $config->getAllFeeRoleNames()
+        );
+    }
+
     public function testFeeRolesDefaultToEmpty(): void
     {
         $config = new MembershipTypeConfig(self::validConfig());
@@ -173,6 +204,9 @@ final class MembershipTypeConfigTest extends TestCase
         self::assertSame([], $config->getAllFeeRoleNames());
         self::assertSame([], $config->getOptionalFeeRoleNames());
         self::assertSame([], $config->getEntryFeeRoles());
+        self::assertSame([], $config->getProbationRoles());
+        self::assertSame([], $config->getOneTimeFeeRoleNames());
+        self::assertSame([], $aktiv->oneTimeFeeGroups);
     }
 
     public function testWithoutTransitionsEveryChangeIsAllowed(): void
@@ -286,8 +320,24 @@ final class MembershipTypeConfigTest extends TestCase
             'Eintrittsgebühr ist auch optional'    => [array_merge($base, [
                 'optionalFeeRoles' => ['A' => ['Bearbeitungsgebühr']],
                 'entryFeeRoles'    => ['Bearbeitungsgebühr'],
-            ]), 'zugleich in „mandatoryFeeRoles“ oder „optionalFeeRoles“'],
+            ]), 'zugleich in „mandatoryFeeRoles“, „optionalFeeRoles“'],
             'Eintrittsgebühren kein Array'         => [array_merge($base, ['entryFeeRoles' => 5]), '„entryFeeRoles“'],
+            'Einmalig unbekanntes Kürzel'          => [array_merge($base, ['oneTimeFeeRoles' => ['X' => ['Erstbesatz']]]), 'unbekannte Kürzel „X“'],
+            'Einmalig kein Array'                  => [array_merge($base, ['oneTimeFeeRoles' => 'Erstbesatz']), '„oneTimeFeeRoles“'],
+            'Einmalig leere Gruppe'                => [array_merge($base, ['oneTimeFeeRoles' => ['A' => [[]]]]), 'leere Gruppe'],
+            'Einmalig doppelt'                     => [array_merge($base, ['oneTimeFeeRoles' => ['A' => [['Erstbesatz'], 'erstbesatz']]]), 'mehrfach'],
+            'Einmalig ist Rolle einer Mitgliedsart' => [array_merge($base, ['oneTimeFeeRoles' => ['A' => ['Jugend']]]), 'Beitragsrolle „Jugend“'],
+            'Einmalig ist auch optional'           => [array_merge($base, [
+                'optionalFeeRoles' => ['J' => ['Erstbesatz']],
+                'oneTimeFeeRoles'  => ['A' => ['Erstbesatz']],
+            ]), 'einmalige Beitragsrolle „Erstbesatz“'],
+            'Eintrittsgebühr ist auch einmalig'    => [array_merge($base, [
+                'oneTimeFeeRoles' => ['A' => ['Bearbeitungsgebühr']],
+                'entryFeeRoles'   => ['Bearbeitungsgebühr'],
+            ]), '„oneTimeFeeRoles“'],
+            'Probezeit ist gemeinsame Rolle'       => [array_merge($base, ['probationRoles' => ['Mitglied']]), 'Probezeit-Rolle „Mitglied“'],
+            'Probezeit ist auch Eintrittsgebühr'   => [array_merge($base, ['entryFeeRoles' => ['Probezeit'], 'probationRoles' => ['Probezeit']]), 'Probezeit-Rolle „Probezeit“'],
+            'Probezeit kein Array'                 => [array_merge($base, ['probationRoles' => 5]), '„probationRoles“'],
             'Beitragsrollen kein Array'            => [array_merge($base, ['mandatoryFeeRoles' => 'Aktivbeitrag']), '„mandatoryFeeRoles“'],
             'transitions kein Array'   => [array_merge($base, ['transitions' => 'A']), '„transitions“'],
             'transitions unbekannter Ausgang' => [array_merge($base, ['transitions' => ['X' => ['A']]]), 'unbekannte Kürzel „X“'],

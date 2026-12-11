@@ -113,7 +113,7 @@ final class QuickChangeRenderer
     /**
      * Aufbau der Buttons, DataTables-Initialisierung und Speichern per fetch.
      *
-     * @param array<string, array{name:string, years:array<int, array{value:string, others:string[], unknown:bool, fees:string[], memberBefore:bool, entry:bool}>}> $states
+     * @param array<string, array{name:string, years:array<int, array{value:string, others:string[], unknown:bool, fees:string[], memberBefore:bool, entry:bool, blocked:string[]}>}> $states
      *        Zustand je Person (UUID) und Jahr
      */
     private function addJavascript(PagePresenter $page, array $states, string $saveUrl, string $csrfToken): void
@@ -132,6 +132,7 @@ final class QuickChangeRenderer
                 'name'         => $type->name,
                 'label'        => $type->label(),
                 'optionalFees' => $type->optionalFeeRoles,
+                'oneTimeFees'  => array_merge(...$type->oneTimeFeeGroups),
             ];
         }
         $commonRoles = $this->config->getCommonRoles();
@@ -141,6 +142,7 @@ final class QuickChangeRenderer
             'types'          => $types,
             'transitions'    => $this->config->getAllTransitions(),
             'entryFees'      => $this->config->getEntryFeeRoles(),
+            'probationFees'  => $this->config->getProbationRoles(),
             'entryFromTypes' => $this->config->getEntryFromTypes(),
             'entryHint'      => $this->config->getEntryHint(),
             'unknownTitle'   => 'Mitglied in ' . ($commonRoles === [] ? 'einer gemeinsamen Rolle' : '„' . implode('“, „', $commonRoles) . '“')
@@ -227,14 +229,22 @@ final class QuickChangeRenderer
                     }
                     cell.appendChild(types);
 
-                    // Zusatzbeiträge der Mitgliedsart am 31.12., im Eintrittsjahr die Eintrittsgebühren,
-                    // dazu vorhandene, die nicht (mehr) zu ihr gehören
+                    // Zusatzbeiträge der Mitgliedsart am 31.12., ihre noch nicht verbrauchten einmaligen
+                    // Beitragsrollen, im Eintrittsjahr die Eintrittsgebühren und die Probezeit, dazu
+                    // vorhandene, die nicht (mehr) zu ihr gehören
                     var fees = document.createElement("div");
                     fees.className = "adm-quick-fees";
                     var type = settings.types[state.value];
                     var names = type ? type.optionalFees.slice() : [];
+                    if (type) {
+                        type.oneTimeFees.forEach(function (name) {
+                            if (names.indexOf(name) === -1 && state.blocked.indexOf(name) === -1) {
+                                names.push(name);
+                            }
+                        });
+                    }
                     if (type && state.entry) {
-                        settings.entryFees.forEach(function (name) {
+                        settings.entryFees.concat(settings.probationFees).forEach(function (name) {
                             if (names.indexOf(name) === -1) {
                                 names.push(name);
                             }
@@ -349,10 +359,15 @@ final class QuickChangeRenderer
                             renderCell(cell);
                             return;
                         }
-                        // Zusatzbeiträge bleiben, soweit sie auch zur neuen Mitgliedsart gehören; Eintrittsgebühren bleiben immer
+                        // Zusatzbeiträge bleiben, soweit sie auch zur neuen Mitgliedsart gehören; einmalige
+                        // Beitragsrollen, Eintrittsgebühren und Probezeit bleiben immer
                         var newType = settings.types[art];
                         var keep = newType ? state.fees.filter(function (fee) {
-                            return newType.optionalFees.indexOf(fee) !== -1 || settings.entryFees.indexOf(fee) !== -1;
+                            return newType.optionalFees.indexOf(fee) !== -1 || settings.entryFees.indexOf(fee) !== -1
+                                || settings.probationFees.indexOf(fee) !== -1
+                                || Object.keys(settings.types).some(function (key) {
+                                    return settings.types[key].oneTimeFees.indexOf(fee) !== -1;
+                                });
                         }) : [];
                         save(cell, art, keep);
                         return;

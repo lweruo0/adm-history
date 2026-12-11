@@ -123,9 +123,13 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
   zählen nur im Jahr, in dem die Mitgliedschaft beginnt, auch wenn sie in Admidio offen weiterläuft.
 - **Zusatzbeitrag hinzufügen** (im Schnellwechsel): Möglich sind die noch fehlenden Zusatzbeiträge
   der Mitgliedsart, die die Person am 31.12. des Jahres hat, im Eintrittsjahr (Mitgliedsart am
-  31.12., am 31.12. des Vorjahres kein Mitglied) zusätzlich die Eintrittsgebühren (`entryFeeRoles`). Nach der Rückfrage beginnt die Beitragsrolle am 1. Januar des Jahres (eine am Vortag endende
-  Mitgliedschaft wird fortgesetzt); einmalige Beitragsrollen enden am 31. Dezember desselben
-  Jahres, alle anderen laufen offen weiter. Ohne Mitgliedsart im Jahr ist kein Zusatzbeitrag
+  31.12., am 31.12. des Vorjahres kein Mitglied) zusätzlich die Eintrittsgebühren (`entryFeeRoles`)
+  und die Probezeit (`probationRoles`). Einmalige Beitragsrollen der Mitgliedsart (`oneTimeFeeRoles`)
+  sind möglich, solange aus ihrer Gruppe seit dem letzten Vereinseintritt noch keine gesetzt war.
+  Nach der Rückfrage beginnt die Beitragsrolle am 1. Januar des Jahres (eine am Vortag endende
+  Mitgliedschaft wird fortgesetzt); einmalige Beitragsrollen (`oneTimeFeeRoles` und Beitragszeitraum
+  „einmalig“) enden am 31. Dezember desselben Jahres, die Probezeit am 31. Dezember des Folgejahres,
+  alle anderen laufen offen weiter. Ohne Mitgliedsart im Jahr ist kein Zusatzbeitrag
   möglich.
 - **Zusatzbeitrag entfernen** (im Schnellwechsel): Nach der Rückfrage endet die Beitragsrolle am 31. Dezember des Vorjahres; eine erst an
   oder nach dem 1. Januar des Jahres begonnene Mitgliedschaft wird gelöscht.
@@ -141,8 +145,9 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
   - die gemeinsamen Rollen (`commonRoles`, z. B. „Mitglied“) werden bei Bedarf begonnen oder
     verlängert; bei `–` (kein Mitglied) enden sie ebenfalls am Vortag,
   - die Pflicht-Beitragsrollen (`mandatoryFeeRoles`) der neuen Mitgliedsart werden begonnen,
-    optionale Beitragsrollen (`optionalFeeRoles`) der neuen Mitgliedsart und Eintrittsgebühren
-    (`entryFeeRoles`) bleiben unverändert, alle
+    optionale Beitragsrollen (`optionalFeeRoles`) der neuen Mitgliedsart, einmalige Beitragsrollen
+    (`oneTimeFeeRoles`), Eintrittsgebühren (`entryFeeRoles`) und Probezeit (`probationRoles`) bleiben
+    unverändert, alle
     übrigen Beitragsrollen enden am Vortag; bei `–` enden alle Beitragsrollen,
   - einmalige Beitragsrollen werden nicht ins Wechseljahr übernommen: eine vor dem Stichtag
     begonnene endet am Vortag, eine ab dem Stichtag begonnene bleibt unverändert (der Beitrag gilt
@@ -167,7 +172,8 @@ Damit bei ihnen keine leere Kachel stehen bleibt, die Blöcke in `overview.tpl` 
   `transitions` erlaubten Ziele sind aktiv. Ein Klick wechselt nach der Rückfrage ab dem 1. Januar des Jahres, nach den
   Regeln unter „Wechsel“; vorhandene Zusatzbeiträge bleiben,
   soweit sie auch zur neuen Mitgliedsart gehören. Darunter stehen die optionalen Beitragsrollen der
-  Mitgliedsart am 31.12., im Eintrittsjahr auch die Eintrittsgebühren, als Umschalter (vorhandene dunkel hinterlegt); ein Klick fügt den Zusatzbeitrag ab
+  Mitgliedsart am 31.12. mit ihren noch möglichen einmaligen Beitragsrollen, im Eintrittsjahr auch die
+  Eintrittsgebühren und die Probezeit, als Umschalter (vorhandene dunkel hinterlegt); ein Klick fügt den Zusatzbeitrag ab
   dem 1. Januar hinzu oder entfernt ihn. Ohne Mitgliedsart am 31.12. sind Zusatzbeiträge nur Anzeige.
   Gespeichert wird über `MembershipApi` mit Rechteprüfung und CSRF-Token;
   danach werden beide Jahresspalten der Zeile aktualisiert. Achtung:
@@ -235,7 +241,9 @@ Beide Dateien haben denselben Aufbau und geben ein Array zurück:
 | `commonRoles` | Rollen, in denen jedes Mitglied unabhängig von der Mitgliedsart ist (übergeordnete Rolle, z. B. „Mitglied“). Sie erscheinen nicht als eigenes Kürzel in den Jahresspalten; ein Jahr, in dem jemand nur in einer dieser Rollen war, zeigt `?`. Beim Wechsel werden sie mitgeführt. Leer, wenn es keine solche Rolle gibt. |
 | `mandatoryFeeRoles` | Pflicht-Beitragsrollen je Kürzel (Rolle oder Liste). Beim Wechsel zu der Mitgliedsart werden sie begonnen, beim Wechsel weg von ihr oder beim Austritt beendet. Mitgliedsarten ohne Pflicht-Beitragsrolle können fehlen. Beitragsrollen dürfen keine Rollen einer Mitgliedsart und keine gemeinsamen Rollen sein. |
 | `optionalFeeRoles` | Optionale Beitragsrollen (Zusatzbeiträge) je Kürzel. Sie werden beim Wechsel nicht begonnen, bleiben aber bestehen, solange sie zur neuen Mitgliedsart gehören; sonst enden sie. Sie erscheinen nur im Schnellwechsel. Rollen mit Beitragszeitraum „einmalig“ gelten nur im Jahr ihres Beginns und werden bei einem Wechsel nicht ins Folgejahr übernommen. Eine Rolle darf bei mehreren Mitgliedsarten stehen, aber nicht zugleich Pflicht und optional derselben Mitgliedsart sein. |
-| `entryFeeRoles` | Eintrittsgebühren (z. B. Bearbeitungsgebühr): Beitragsrollen, die beim Vereinseintritt fällig werden, unabhängig von der Mitgliedsart. Der Schnellwechsel bietet sie bei jeder Mitgliedsart als Zusatzbeitrag an, aber nur im Eintrittsjahr (Mitgliedsart am 31.12. des Jahres, am 31.12. des Vorjahres kein Mitglied). Beim Wechsel der Mitgliedsart bleiben sie bestehen; einmalige gelten wie bei `optionalFeeRoles` nur im Jahr ihres Beginns. Sie dürfen nicht zugleich in `mandatoryFeeRoles` oder `optionalFeeRoles` stehen. |
+| `entryFeeRoles` | Eintrittsgebühren (z. B. Bearbeitungsgebühr): Beitragsrollen, die beim Vereinseintritt fällig werden, unabhängig von der Mitgliedsart. Der Schnellwechsel bietet sie bei jeder Mitgliedsart als Zusatzbeitrag an, aber nur im Eintrittsjahr (Mitgliedsart am 31.12. des Jahres, am 31.12. des Vorjahres kein Mitglied). Beim Wechsel der Mitgliedsart bleiben sie bestehen; einmalige gelten wie bei `optionalFeeRoles` nur im Jahr ihres Beginns. Sie dürfen nicht zugleich in `mandatoryFeeRoles`, `optionalFeeRoles` oder `oneTimeFeeRoles` stehen. |
+| `oneTimeFeeRoles` | Einmalige Beitragsrollen je Kürzel (z. B. Erstbesatz). Ein Eintrag ist eine Rolle oder eine Liste von Rollen (exklusive Gruppe). Je Mitgliedschaft seit dem letzten Vereinseintritt ist aus einer Gruppe nur eine Rolle einmal setzbar; sie gilt vom 1. Januar bis 31. Dezember des Jahres. Beginn der Mitgliedschaft ist der späteste Beginn der laufenden gemeinsamen Rolle (ein Beitritt aus der Jugend oder ein Wiedereintritt beginnt sie neu). Beim Wechsel der Mitgliedsart bleiben sie bestehen. Sie dürfen nicht zugleich in `mandatoryFeeRoles` oder `optionalFeeRoles` stehen. |
+| `probationRoles` | Probezeit-Rollen (z. B. Probezeit): wie Eintrittsgebühren nur im Eintrittsjahr setzbar, gelten aber bis 31. Dezember des Folgejahres. Beim Wechsel der Mitgliedsart laufen sie bis zu ihrem Ende weiter; `MembershipApi` entfernt eine in einem früheren Jahr begonnene Probezeit nicht, auch wenn sie in `fee` fehlt. Beitragszeitraum in Admidio nicht auf „einmalig“ stellen. Sie dürfen in keiner anderen Liste von Beitragsrollen stehen. |
 | `transitions` | Erlaubte Wechsel im Schnellwechsel: bisheriges Kürzel => neues Kürzel oder Liste neuer Kürzel. `''` steht für „kein Mitglied“ (als Schlüssel: Eintritt, als Ziel: Austritt), `'*'` für alle Ziele. Beibehalten ist immer erlaubt. Fehlt der Schlüssel, ist jeder Wechsel erlaubt; ist er vorhanden, erlaubt ein nicht genanntes bisheriges Kürzel keinen Wechsel (alle anderen Buttons sind dann gesperrt). |
 | `entryFromTypes` | Kürzel, deren Wechsel zu einer anderen Mitgliedsart als Vereinsbeitritt gilt (z. B. `['J']`: aus der Jugend). Die gemeinsamen Rollen beginnen dann neu am 1. Januar des gewählten Jahres und das Beitrittsdatum wird gesetzt. `''` steht für „kein Mitglied“ (Neueintritt). Ein Austritt ist nie ein Beitritt. Leer oder fehlend: kein Wechsel gilt als Beitritt. |
 | `entryDateField` | Interner Name des Admidio-Profilfelds (Typ Datum) für das Beitrittsdatum (Administration → Profilfelder, „Interner Name“). Beim Vereinsbeitritt wird es auf den 1. Januar des gewählten Jahres gesetzt. Leer oder fehlend: das Beitrittsdatum wird nicht gesetzt. Fehlt das Feld in Admidio oder ist es kein Datumsfeld, scheitert der Wechsel mit einer Fehlermeldung. |

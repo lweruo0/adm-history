@@ -188,11 +188,11 @@ final class YearHistoryTest extends TestCase
         ];
 
         self::assertSame(
-            ['value' => 'A', 'others' => ['P'], 'unknown' => false, 'fees' => ['Bootsbeitrag', 'Erstbesatz'], 'memberBefore' => true, 'entry' => false],
+            ['value' => 'A', 'others' => ['P'], 'unknown' => false, 'fees' => ['Bootsbeitrag', 'Erstbesatz'], 'memberBefore' => true, 'entry' => false, 'blocked' => []],
             $this->history->yearStateWithFees($periods, [], $feePeriods, 2026)
         );
         self::assertSame(
-            ['value' => 'A', 'others' => [], 'unknown' => false, 'fees' => ['Bootsbeitrag'], 'memberBefore' => true, 'entry' => false],
+            ['value' => 'A', 'others' => [], 'unknown' => false, 'fees' => ['Bootsbeitrag'], 'memberBefore' => true, 'entry' => false, 'blocked' => []],
             $this->history->yearStateWithFees($periods, [], $feePeriods, 2027)
         );
     }
@@ -231,6 +231,56 @@ final class YearHistoryTest extends TestCase
         self::assertSame('A', $entry['value']);
         self::assertFalse($entry['memberBefore']);
         self::assertTrue($entry['entry']);
+    }
+
+    public function testMembershipSinceStartsAtLastClubEntry(): void
+    {
+        $periods = [
+            ['type' => 'J', 'begin' => '2020-01-01', 'end' => '2024-12-31'],
+            ['type' => 'A', 'begin' => '2025-01-01', 'end' => '9999-12-31'],
+        ];
+        // Beitritt aus der Jugend: „Mitglied“ beginnt neu
+        $common = [
+            ['begin' => '2020-01-01', 'end' => '2024-12-31'],
+            ['begin' => '2025-01-01', 'end' => '9999-12-31'],
+        ];
+
+        self::assertSame('2025-01-01', $this->history->membershipSince($periods, $common, '2026-12-31'));
+        self::assertSame('2020-01-01', $this->history->membershipSince($periods, $common, '2023-12-31'));
+        // ohne gemeinsame Rollen zählt die ununterbrochene Mitgliedschaft in den Mitgliedsarten
+        self::assertSame('2020-01-01', $this->history->membershipSince($periods, [], '2026-12-31'));
+        self::assertNull($this->history->membershipSince($periods, $common, '2019-12-31'));
+    }
+
+    public function testBlockedOneTimeFeesWithinCurrentMembership(): void
+    {
+        $history = new YearHistory(new MembershipTypeConfig([
+            'types'           => ['A' => ['name' => 'Aktiv', 'color' => '#cfe2ff', 'roles' => ['Aktiv']]],
+            'commonRoles'     => ['Mitglied'],
+            'oneTimeFeeRoles' => ['A' => [['Erstbesatz', 'Erstbesatz 1JJ'], 'Schlüssel']],
+        ]));
+        $periods = [['type' => 'A', 'begin' => '2026-01-01', 'end' => '9999-12-31']];
+        $common = [['begin' => '2026-01-01', 'end' => '9999-12-31']];
+        $feePeriods = [['role' => 'Erstbesatz 1JJ', 'begin' => '2026-01-01', 'end' => '2026-12-31']];
+
+        // im Jahr selbst bleibt die gesetzte Rolle frei, die übrige Gruppe ist gesperrt
+        self::assertSame(['Erstbesatz'], $history->blockedOneTimeFees($periods, $common, $feePeriods, 2026));
+        self::assertSame(['Erstbesatz'], $history->yearStateWithFees($periods, $common, $feePeriods, 2026)['blocked']);
+        // in späteren Jahren derselben Mitgliedschaft die ganze Gruppe
+        self::assertSame(['Erstbesatz', 'Erstbesatz 1JJ'], $history->blockedOneTimeFees($periods, $common, $feePeriods, 2027));
+
+        // nach Austritt und Wiedereintritt wieder frei
+        $periods = [
+            ['type' => 'A', 'begin' => '2026-01-01', 'end' => '2027-12-31'],
+            ['type' => 'A', 'begin' => '2030-01-01', 'end' => '9999-12-31'],
+        ];
+        $common = [
+            ['begin' => '2026-01-01', 'end' => '2027-12-31'],
+            ['begin' => '2030-01-01', 'end' => '9999-12-31'],
+        ];
+        self::assertSame([], $history->blockedOneTimeFees($periods, $common, $feePeriods, 2030));
+        // vor dem Eintritt zählt nur das Jahr selbst
+        self::assertSame([], $history->blockedOneTimeFees([], [], $feePeriods, 2029));
     }
 
     public function testFirstYearAcrossUsers(): void
